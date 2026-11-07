@@ -362,7 +362,7 @@
           <option value="social">Wedding / Funeral / Reception — lighter eating, more mingling</option>
           <option value="mealFocused">Company Party / Picnic / BBQ — heavier eating, meal is the main event</option>
         </select>
-        <div class="item-sub">Only affects quantities left on "auto" — anything you've typed a specific amount for is untouched. See the note by Food Cost Analysis for how these multipliers were set and how to adjust them as more events get logged.</div>
+        <div class="item-sub">Meat amounts also scale up automatically when only 1-3 meat types are ordered (guests eat more of each), and beans/potato salad/coleslaw/Caesar are trimmed when exactly two meats are ordered. Only affects quantities left on "auto" — anything you've typed a specific amount for is untouched. See the note by Food Cost Analysis for how these multipliers were set and how to adjust them as more events get logged.</div>
       </div>
       <div class="field">
         <label for="children">Children in Guest Count (ages 0-12)</label>
@@ -629,6 +629,20 @@ const EVENT_TYPE_LABELS = {
 const CHILD_MEAT_FRACTION = 0.5;
 const CHILD_MAC_FRACTION = 1.0;
 const POTLUCK_MULTIPLIER = 0.80;
+// Meat-variety adjustment — the per-person meat rates above were set assuming guests spread
+// their plates across several meats. When only 1-2 meat types are on the order, each meat has to
+// cover more of the plate. Logged from the Nov 2026 event (24 adults + 3 kids, Company Party /
+// Picnic type): ONLY brisket + turkey (22 lb brisket + 16 lb turkey raw, ~19-22 lb cooked) and
+// every bit was eaten, vs. ~11 lb the app would have ordered from the base rates — roughly
+// 1.75-2x. That event is the only data point, so the 2-meat factor is the one real number and
+// is a floor (the meat ran out); 1 and 3 are interpolated guesses, 4+ is unchanged. Only
+// applies to auto-mode default rates — a rate typed into the field is used exactly as typed.
+const MEAT_VARIETY_FACTORS = {1: 2.0, 2: 1.75, 3: 1.3}; // 4+ meat types = 1.0
+// Same event: with only two meats on the line, beans and potato salad were barely touched
+// (2 pans each ordered, ~0.5 pan eaten) — guests filled up on meat, rolls and mac & cheese.
+// So cold/baked sides (not Mac & Cheese, which nearly ran out) are cut when exactly two meat
+// types are ordered. Single event, provisional — nudge as more events get logged.
+const TWO_MEAT_SIDE_FACTOR = 0.60;
 const MEATS = [
   {key:'brisket', name:'Texas-Style Beef Brisket', price:30.99, min:6, cookedLbPerPerson:0.20, avgPieceLb:16, cookHrPerLb:22/18, restMin:75, panLb:16, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.50}, // avgPieceLb corrected to the real ~16lb wet weight; cookHrPerLb rate left as-is (still ~1.22hr/lb), so total smoke time scales down proportionally to ~19.6hr instead of 22hr
   {key:'pork',    name:'Pulled Pork',               price:19.99, min:5, cookedLbPerPerson:0.22, avgPieceLb:19, cookHrPerLb:18/18, restMin:60, panLb:18, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.80}, // avgPieceLb 18->19 (his real per-bag weight); cookHrPerLb left as the flat 1hr/lb rate, so cook time scales to ~19hr for the corrected piece size. cookedYieldPct 0.55->0.80: real weigh-in from a picnic event — 4 bone-in shoulders, 43 lb purchased -> 34.4375 lb pulled/bone-out (80.09%, rounded to 0.80) — confirmed as his normal injection process, not a one-off, so the app's number now matches reality instead of assuming much more loss than actually happens
@@ -664,14 +678,14 @@ const SIDES = [
   {key:'beans',       name:'Baked Beans',                 price:37.99, servesPerPan:22},
   {key:'coleslaw',    name:'Creamy Coleslaw',              price:45.99, servesPerPan:22},
   {key:'potatosalad', name:'Potato Salad',                 price:45.99, servesPerPan:22},
-  {key:'mac',         name:'Mac &amp; Cheese',             price:44.99, servesPerPan:38}, // baked ~3in deep in the 13x9 pan — more volume than the cold sides poured to a shallower fill; ~5oz portion, revisit if your actual scoop runs bigger/smaller
+  {key:'mac',         name:'Mac &amp; Cheese',             price:44.99, servesPerPan:28}, // 38->28 after the Nov 2026 event: 1 pan for 27 guests (24 adults + 3 kids) ran nearly out and a 2nd pan would have been used. Baked ~3in deep in the 13x9 pan; was ~5oz portion at 38 — real scoop/appetite runs bigger. Single event, revisit as more get logged
   {key:'smashed',     name:'Crispy Smashed Potatoes',       price:44.99, servesPerPan:10},
   {key:'caesar',      name:'Caesar Salad',                  price:47.99, servesPerPan:22}
 ];
 const BAKED_POTATO = {key:'bakedpotato', name:'Baked Potatoes (plain)', packPrice:20, packSize:6, ratePerPerson:1};
 const CORNBREAD = {key:'cornbread', name:'Cornbread', price:9.99, servesPerPan:9};
 const BREAD = [
-  {key:'rolls', name:'Dinner Rolls', packPrice:11.99, packSize:12, bagSize:24, perPerson:1.25}
+  {key:'rolls', name:'Dinner Rolls', packPrice:11.99, packSize:12, bagSize:24, perPerson:1.1} // 1.25->1.1 after Nov 2026 event: 48 made, 30 eaten (~1 per adjusted guest). Note rolls are bought in 24-count bags, so this only changes the order when a count crosses a bag boundary
 ];
 // Standard markup applied to raw cost to get client-facing price, if/when enabled.
 // Set to 1 (no markup) for now — change back to e.g. 1.35 for a 35% markup.
@@ -1199,6 +1213,11 @@ function doRunCalc(){
   // and held demand even at a potluck event. See the comment above CHILD_MEAT_FRACTION for detail.
   const adjGuests = guests===null ? null : (adults + children*CHILD_MEAT_FRACTION) * eventTypeMultiplier * (potluckMode ? POTLUCK_MULTIPLIER : 1);
   const adjGuestsMac = guests===null ? null : (adults + children*CHILD_MAC_FRACTION) * eventTypeMultiplier;
+  // How many distinct meat types are checked drives the meat-variety and two-meat-side adjustments
+  // (see MEAT_VARIETY_FACTORS / TWO_MEAT_SIDE_FACTOR above).
+  const meatTypeCount = [...MEATS, ...TURKEYS, ...RIBS].filter(x=>document.getElementById('chk_'+x.key).checked).length;
+  const meatVarietyFactor = MEAT_VARIETY_FACTORS[meatTypeCount] !== undefined ? MEAT_VARIETY_FACTORS[meatTypeCount] : 1.0;
+  const sideMeatFactor = meatTypeCount===2 ? TWO_MEAT_SIDE_FACTOR : 1.0;
 
   if(serviceMethod==='served' && guests===null){
     showFormError('Enter a guest count to calculate the full-service staffing fee.');
@@ -1245,7 +1264,7 @@ function doRunCalc(){
     if(itemModes[m.key]==='exact'){
       cookedLbs = Math.max(0, fieldVal ? Math.round(parseFloat(fieldVal)) : 0);
     } else {
-      const rate = fieldVal ? parseFloat(fieldVal) : m.cookedLbPerPerson;
+      const rate = fieldVal ? parseFloat(fieldVal) : m.cookedLbPerPerson*meatVarietyFactor;
       cookedLbs = roundUp(rate*adjGuests, 1);
     }
     const finalCookedLbs = Math.max(cookedLbs, m.min);
@@ -1257,7 +1276,7 @@ function doRunCalc(){
     cookItems.push({name:m.name, cookHours, restMin:m.restMin, category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs});
     meatPans += Math.ceil(buyLbs / m.panLb);
     meatChecked = true;
-    meatCapacity += finalCookedLbs / m.cookedLbPerPerson;
+    meatCapacity += finalCookedLbs / (m.cookedLbPerPerson*meatVarietyFactor);
     rubMeatLb += buyLbs;
     smokedMeatTypesCount++;
     trackItems.push({key:m.key, ordered:buyLbs});
@@ -1282,7 +1301,7 @@ function doRunCalc(){
     if(itemModes[t.key]==='exact'){
       birds = Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1));
     } else {
-      const rate = fieldVal ? parseFloat(fieldVal) : t.cookedLbPerPerson;
+      const rate = fieldVal ? parseFloat(fieldVal) : t.cookedLbPerPerson*meatVarietyFactor;
       const rawBirds = (rate*adjGuests)/(t.avgBirdLb*t.cookedYieldPct);
       birds = Math.max(1, Math.ceil(rawBirds));
     }
@@ -1305,7 +1324,7 @@ function doRunCalc(){
     cookItems.push({name:t.name, cookHours, restMin:t.restMin, category:'Whole Turkey', twoDayPrep:t.twoDayPrep, prepStyle:t.prepStyle, cookMethod:t.cookMethod, fryMinutes, smokeHours, thawBrineDays:t.thawBrineDays});
     meatPans += birds;
     meatChecked = true;
-    meatCapacity += (birds*t.avgBirdLb*t.cookedYieldPct) / t.cookedLbPerPerson;
+    meatCapacity += (birds*t.avgBirdLb*t.cookedYieldPct) / (t.cookedLbPerPerson*meatVarietyFactor);
     rubMeatLb += birds*t.avgBirdLb;
     turkeyBirdsTotal += birds;
     if(t.cookMethod!=='fryer') smokedMeatTypesCount++;
@@ -1321,7 +1340,7 @@ function doRunCalc(){
     if(itemModes[r.key]==='exact'){
       racks = Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1));
     } else {
-      const rate = fieldVal ? parseFloat(fieldVal) : r.racksPerPerson;
+      const rate = fieldVal ? parseFloat(fieldVal) : r.racksPerPerson*meatVarietyFactor;
       racks = Math.max(1, Math.ceil(rate*adjGuests));
     }
     const cost = racks*r.fullPrice*MARKUP;
@@ -1330,7 +1349,7 @@ function doRunCalc(){
     cookItems.push({name:r.name, cookHours:r.cookHrFixed*1.1, restMin:r.restMin, category:'Cornerstone Ribs', twoDayPrep:r.twoDayPrep, prepStyle:r.prepStyle});
     meatPans += Math.ceil(racks / RACKS_PER_PAN);
     meatChecked = true;
-    meatCapacity += racks / r.racksPerPerson;
+    meatCapacity += racks / (r.racksPerPerson*meatVarietyFactor);
     smokedMeatTypesCount++;
     trackItems.push({key:r.key, ordered:racks});
   });
@@ -1345,7 +1364,7 @@ function doRunCalc(){
     if(itemModes[s.key]==='exact'){
       pans = Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1));
     } else {
-      const g = s.key==='mac' ? adjGuestsMac : adjGuests; // Mac & Cheese uses its own kid/potluck adjustment — see comment above CHILD_MEAT_FRACTION
+      const g = s.key==='mac' ? adjGuestsMac : adjGuests*sideMeatFactor; // Mac & Cheese uses its own kid/potluck adjustment — see comment above CHILD_MEAT_FRACTION; other sides are cut on two-meat events (TWO_MEAT_SIDE_FACTOR)
       pans = Math.max(1, Math.ceil(g/s.servesPerPan));
     }
     const cost = pans*s.price*MARKUP;
@@ -1354,7 +1373,7 @@ function doRunCalc(){
     shopLines.push({cat:'Sides', name:s.name, amt:`${pans} pan${pans>1?'s':''}`});
     sidePans += pans;
     sideChecked = true;
-    sideCapacity += pans*s.servesPerPan;
+    sideCapacity += (s.key==='mac' ? pans*s.servesPerPan : pans*s.servesPerPan/sideMeatFactor);
     trackItems.push({key:s.key, ordered:pans});
 
     if(s.key==='smashed'){

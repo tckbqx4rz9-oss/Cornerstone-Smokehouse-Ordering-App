@@ -362,7 +362,7 @@
           <option value="social">Wedding / Funeral / Reception — lighter eating, more mingling</option>
           <option value="mealFocused">Company Party / Picnic / BBQ — heavier eating, meal is the main event</option>
         </select>
-        <div class="item-sub">Meat amounts also scale up automatically when only 1-3 meat types are ordered (guests eat more of each), and beans/potato salad/coleslaw/Caesar are trimmed when exactly two meats are ordered. Only affects quantities left on "auto" — anything you've typed a specific amount for is untouched. See the note by Food Cost Analysis for how these multipliers were set and how to adjust them as more events get logged.</div>
+        <div class="item-sub">Only affects quantities left on "auto" — anything you've typed a specific amount for is untouched. See the note by Food Cost Analysis for how these multipliers were set and how to adjust them as more events get logged.</div>
       </div>
       <div class="field">
         <label for="children">Children in Guest Count (ages 0-12)</label>
@@ -433,11 +433,20 @@
     </div>
   </div>
 
+  <!-- SAUCES -->
+  <div class="ticket">
+    <div class="ticket-head">
+      <div><h2>Sauces</h2><div class="ticket-sub">BBQ sauce served on the side, priced per guest</div></div>
+      <span class="num">06</span>
+    </div>
+    <div class="ticket-body" id="sauceRows"></div>
+  </div>
+
   <!-- BREAD -->
   <div class="ticket">
     <div class="ticket-head">
       <div><h2>Bread</h2><div class="ticket-sub">48-hr advance notice</div></div>
-      <span class="num">06</span>
+      <span class="num">07</span>
     </div>
     <div class="ticket-body" id="breadRows"></div>
   </div>
@@ -446,14 +455,14 @@
   <div class="ticket">
     <div class="ticket-head">
       <div><h2>Service Supplies</h2><div class="ticket-sub">Plates, utensils &amp; napkins</div></div>
-      <span class="num">07</span>
+      <span class="num">08</span>
     </div>
     <div class="ticket-body" id="supplyRows"></div>
   </div>
 
   <!-- PREP OPTIONS -->
   <div class="ticket">
-    <div class="ticket-head"><h2>Prep Schedule</h2><span class="num">08</span></div>
+    <div class="ticket-head"><h2>Prep Schedule</h2><span class="num">09</span></div>
     <div class="ticket-body">
       <div class="field">
         <label for="plateBuffer">Plate/Hold Buffer Before Serving (min)</label>
@@ -629,25 +638,11 @@ const EVENT_TYPE_LABELS = {
 const CHILD_MEAT_FRACTION = 0.5;
 const CHILD_MAC_FRACTION = 1.0;
 const POTLUCK_MULTIPLIER = 0.80;
-// Meat-variety adjustment — the per-person meat rates above were set assuming guests spread
-// their plates across several meats. When only 1-2 meat types are on the order, each meat has to
-// cover more of the plate. Logged from the Nov 2026 event (24 adults + 3 kids, Company Party /
-// Picnic type): ONLY brisket + turkey (22 lb brisket + 16 lb turkey raw, ~19-22 lb cooked) and
-// every bit was eaten, vs. ~11 lb the app would have ordered from the base rates — roughly
-// 1.75-2x. That event is the only data point, so the 2-meat factor is the one real number and
-// is a floor (the meat ran out); 1 and 3 are interpolated guesses, 4+ is unchanged. Only
-// applies to auto-mode default rates — a rate typed into the field is used exactly as typed.
-const MEAT_VARIETY_FACTORS = {1: 2.0, 2: 1.75, 3: 1.3}; // 4+ meat types = 1.0
-// Same event: with only two meats on the line, beans and potato salad were barely touched
-// (2 pans each ordered, ~0.5 pan eaten) — guests filled up on meat, rolls and mac & cheese.
-// So cold/baked sides (not Mac & Cheese, which nearly ran out) are cut when exactly two meat
-// types are ordered. Single event, provisional — nudge as more events get logged.
-const TWO_MEAT_SIDE_FACTOR = 0.60;
 const MEATS = [
   {key:'brisket', name:'Texas-Style Beef Brisket', price:30.99, min:6, cookedLbPerPerson:0.20, avgPieceLb:16, cookHrPerLb:22/18, restMin:75, panLb:16, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.50}, // avgPieceLb corrected to the real ~16lb wet weight; cookHrPerLb rate left as-is (still ~1.22hr/lb), so total smoke time scales down proportionally to ~19.6hr instead of 22hr
   {key:'pork',    name:'Pulled Pork',               price:19.99, min:5, cookedLbPerPerson:0.22, avgPieceLb:19, cookHrPerLb:18/18, restMin:60, panLb:18, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.80}, // avgPieceLb 18->19 (his real per-bag weight); cookHrPerLb left as the flat 1hr/lb rate, so cook time scales to ~19hr for the corrected piece size. cookedYieldPct 0.55->0.80: real weigh-in from a picnic event — 4 bone-in shoulders, 43 lb purchased -> 34.4375 lb pulled/bone-out (80.09%, rounded to 0.80) — confirmed as his normal injection process, not a one-off, so the app's number now matches reality instead of assuming much more loss than actually happens
   {key:'chicken', name:'Smoked Chicken Breast',      price:20.99, min:3, cookedLbPerPerson:0.25, cookHrFixed:4.0, restMin:60, panLb:10, twoDayPrep:true, prepStyle:'inject-only', cookedYieldPct:0.78}, // chicken doesn't get dry brined like brisket/pork/tri tip — Day 1 is just making the injection. cookedYieldPct 0.72->0.78: chicken gets injected same as pork, and a real picnic's pork batch (same injection technique) came back at ~80% yield — pork's own number was updated to match (see the pork entry above); chicken kept a bit more modest since there's no real chicken weigh-in yet, just the same-technique inference. cookHrFixed 2.5->4.0: wedding event ran 1.5hr @225°F + 1hr cranked to 350°F to finish on time (2.5hr total) and still overshot the pull point badly (carried 147°F->180°F); estimated a steady 225°F on the big smoker the whole way would run ~4hrs for this load, which also avoids the high-heat carryover overshoot — the small smoker (brisket only) isn't affected by this change
-  {key:'tritip',  name:'Tri Tip',                    price:28.99, min:2, cookedLbPerPerson:0.23, cookHrFixed:4.0, restMin:60, limited:true, panLb:9, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.75} // cookHrFixed 2.5->4.0, matching chicken's bump to a steady-225°F planning estimate instead of a hotter finish
+  {key:'tritip',  name:'Tri Tip',                    price:28.99, min:2, cookedLbPerPerson:0.23, cookHrFixed:4.0, restMin:60, limited:true, panLb:9, twoDayPrep:true, prepStyle:'inject-tenderize', tenderizeLeadMin:15, searMin:6, cookedYieldPct:0.75} // cookHrFixed 2.5->4.0, matching chicken's bump to a steady-225°F planning estimate instead of a hotter finish. prepStyle 'inject-tenderize' (new, tri tip only): Select-grade tri tip benefits from mechanical tenderizing (Jaccard/blade) right before injecting — researched expert order is dry brine (Day 1, 24hr) -> tenderize -> inject & season (Day 2, same ~1hr window as other meats) -> smoke at steady 225°F to ~115°F internal -> reverse-sear over high heat (searMin, new field: ~1-4 min/side) -> rest -> slice across the grain. tenderizeLeadMin:15 gives the Jaccard pass its own slot just ahead of the existing inject&rub step; searMin:6 inserts a sear window between coming off the smoker and the final rest, pushing smokerStart earlier by that much — see the reverseSear-aware scheduling below
 ];
 // Maps each MEATS key to its raw (as-purchased) cost source in PRICE_BOOK, for Meat
 // Cost Analysis below. null = no real $/lb purchase cost tracked yet — shows as "not
@@ -678,14 +673,27 @@ const SIDES = [
   {key:'beans',       name:'Baked Beans',                 price:37.99, servesPerPan:22},
   {key:'coleslaw',    name:'Creamy Coleslaw',              price:45.99, servesPerPan:22},
   {key:'potatosalad', name:'Potato Salad',                 price:45.99, servesPerPan:22},
-  {key:'mac',         name:'Mac &amp; Cheese',             price:44.99, servesPerPan:28}, // 38->28 after the Nov 2026 event: 1 pan for 27 guests (24 adults + 3 kids) ran nearly out and a 2nd pan would have been used. Baked ~3in deep in the 13x9 pan; was ~5oz portion at 38 — real scoop/appetite runs bigger. Single event, revisit as more get logged
+  {key:'mac',         name:'Mac &amp; Cheese',             price:44.99, servesPerPan:38}, // baked ~3in deep in the 13x9 pan — more volume than the cold sides poured to a shallower fill; ~5oz portion, revisit if your actual scoop runs bigger/smaller
   {key:'smashed',     name:'Crispy Smashed Potatoes',       price:44.99, servesPerPan:10},
   {key:'caesar',      name:'Caesar Salad',                  price:47.99, servesPerPan:22}
 ];
 const BAKED_POTATO = {key:'bakedpotato', name:'Baked Potatoes (plain)', packPrice:20, packSize:6, ratePerPerson:1};
 const CORNBREAD = {key:'cornbread', name:'Cornbread', price:9.99, servesPerPan:9};
 const BREAD = [
-  {key:'rolls', name:'Dinner Rolls', packPrice:11.99, packSize:12, bagSize:24, perPerson:1.1} // 1.25->1.1 after Nov 2026 event: 48 made, 30 eaten (~1 per adjusted guest). Note rolls are bought in 24-count bags, so this only changes the order when a count crosses a bag boundary
+  {key:'rolls', name:'Dinner Rolls', packPrice:11.99, packSize:12, bagSize:24, perPerson:1.25}
+];
+// BBQ sauces — sold as a flat per-guest add-on (like Service Supplies below) rather than by
+// the pan, since a guest doesn't get charged by the whole bottle. pricePerGuest is the sell
+// rate; ozPerGuest (1.5oz, ~85 guests/gallon — the usual BBQ sauce serving guideline) and
+// containerOz (how big a unit the sauce itself comes in/yields) are only used to size the
+// shopping list and true cost, which also folds in a 32oz InvertaTop flip-cap bottle per
+// ~21 guests to serve/store it in (see sauceBottle in PRICE_BOOK and SAUCE_BOTTLE_OZ below).
+// pricePerGuest was set to land both sauces in the same ~60-70% margin range as the other
+// from-scratch sides once that bottle cost is included — see Food Cost Analysis.
+const SAUCE_BOTTLE_OZ = 32;
+const SAUCES = [
+  {key:'sbrsauce', name:"Sweet Baby Ray's BBQ Sauce", pricePerGuest:1.00, ozPerGuest:1.5, containerOz:128, recipeType:'sbrsauce'},
+  {key:'buckssauce', name:"Buck's Southern Style Tangy BBQ Sauce", pricePerGuest:1.00, ozPerGuest:1.5, containerOz:9, recipeType:'buckssauce'} // containerOz here is BUCKS_SAUCE_RECIPE's estimated batch yield, not a purchased size
 ];
 // Standard markup applied to raw cost to get client-facing price, if/when enabled.
 // Set to 1 (no markup) for now — change back to e.g. 1.35 for a 35% markup.
@@ -763,6 +771,17 @@ const PRICE_BOOK = {
   iceBag:           { label:"Reddy Ice (5-10lb small bag)", price:2.33, size:1, unit:'bag' },
   fryingOil:        { label:"Harvest Value Clear Vegetable Frying Oil (35lb jug)", price:41.79, size:1, unit:'jug' },
   woodChips:        { label:"Western Premium BBQ Mesquite Smoking Chips (180 cu in bag)", price:4.86, size:1, unit:'bag' },
+  // Buck's Southern Style Tangy BBQ Sauce — ingredients. Vinegar and Worcestershire prices
+  // are confirmed directly against chefstore.com (Brent's usual supplier). Ketchup and
+  // mustard prices are from an actual Nov 2026 Chef'Store receipt, which only shows "EA"
+  // with no size — so their sizes below are best-guess matches to the standard bulk jug
+  // chefstore.com sells under that same product name, not read off the receipt itself.
+  ketchupJug:       { label:"Heinz Ketchup (114oz jug)", price:14.89, size:114, unit:'floz' }, // price from the Nov 2026 receipt; chefstore.com listed $13.79 for the same 114oz jug at research time (Aug 2026) — prices move, update via a future receipt scan
+  mustardJug:       { label:"Yellow Mustard, foodservice jug (~105oz, estimated size)", price:6.09, size:105, unit:'floz' }, // price from the Nov 2026 receipt; size is an estimate matched to the standard Heinz/French's bulk mustard jug — verify against your actual jug if precision matters
+  vinegarGal:       { label:"Monarch White Distilled Vinegar 5% (1 gal jug)", price:4.59, size:128, unit:'floz' }, // chefstore.com
+  worcestershireGal:{ label:"French's Worcestershire Sauce (1 gal jug)", price:11.39, size:128, unit:'floz' }, // chefstore.com
+  sbrSauceGal:      { label:"Sweet Baby Ray's Original BBQ Sauce (1 gal jug)", price:11.98, size:1, unit:'jug' }, // Sam's Club price — priced per whole jug since it's bought and served as-is, unlike Buck's ingredients above which get measured out by the cup/tbsp
+  sauceBottle:      { label:"TableCraft 32oz INVERTAtop Squeeze Bottle (flip-cap, stores upside down/dispenser-up so the tip stays primed)", price:4.18, size:1, unit:'bottle' }, // webstaurantstore — used to serve/display both BBQ sauces at an event
   // Proteins — tracked here so the receipt scanner can recognize/log meat purchases
   // (price history + Quicken export) just like every other ingredient. Not read by
   // any recipe cost formula — MEATS above prices meat by the per-person sell rate,
@@ -994,6 +1013,32 @@ const WOOD_CHIPS_RECIPE = {
   baseBagFraction: 0.5, // used per event regardless of how much of ONE meat type is smoked
   extraBagFractionPerAdditionalMeat: 0.125 // rough estimate for "a little bit" more per additional distinct smoked meat type — verify with Brent
 };
+// Buck's recipe, as given: 3/4 c mustard, 1/4 c ketchup, 1/2 Tbsp vinegar, 1 Tbsp salt, 1 Tbsp
+// pepper, 1 Tbsp Worcestershire — just mixed together, no cooking. One batch yields roughly
+// 9 fl oz (the ~8.75floz of liquid ingredients, rounded up slightly for the dry salt/pepper
+// folded in) — see SAUCES' containerOz below, which uses that yield to size batches to guest
+// count. Salt/pepper map to the same tableSalt/pepperCoarse already used elsewhere in the app.
+const BUCKS_SAUCE_RECIPE = {
+  mustardCup: 0.75,
+  ketchupCup: 0.25,
+  vinegarTbsp: 0.5,
+  saltTbsp: 1,
+  pepperTbsp: 1,
+  worcestershireTbsp: 1,
+  costs: {
+    mustardCup: () => priceBookRate('mustardJug','cup'),
+    ketchupCup: () => priceBookRate('ketchupJug','cup'),
+    vinegarTbsp: () => priceBookRate('vinegarGal','tbsp'),
+    saltTbsp: () => priceBookRate('tableSalt','tbsp'),
+    pepperTbsp: () => priceBookRate('pepperCoarse','tbsp'),
+    worcestershireTbsp: () => priceBookRate('worcestershireGal','tbsp')
+  }
+};
+// Sold and served straight from the jug — one "batch" here just means one jug, not a measured amount.
+const SBR_SAUCE_RECIPE = {
+  jugsPerBatch: 1,
+  costs: { jugsPerBatch: () => priceBookRate('sbrSauceGal') }
+};
 
 function computeRecipeCost(recipeConst, batches){
   let cost = 0, known = 0, total = 0;
@@ -1125,6 +1170,11 @@ SIDES.forEach(s=>{
 });
 sideRowsEl.insertAdjacentHTML('beforeend', buildRow(BAKED_POTATO.key, BAKED_POTATO.name, `$${BAKED_POTATO.packPrice.toFixed(2)} for ${BAKED_POTATO.packSize}`, null, null, 'potatoes', 'e.g. 30'));
 
+const sauceRowsEl = document.getElementById('sauceRows');
+SAUCES.forEach(s=>{
+  sauceRowsEl.insertAdjacentHTML('beforeend', buildRow(s.key, s.name, `$${s.pricePerGuest.toFixed(2)}/guest`, null, null, 'guests worth', 'e.g. 75'));
+});
+
 const breadRowsEl = document.getElementById('breadRows');
 breadRowsEl.insertAdjacentHTML('beforeend', buildRow(CORNBREAD.key, CORNBREAD.name, `$${CORNBREAD.price.toFixed(2)}/pan (serves ${CORNBREAD.servesPerPan})`, null, null, 'pans', 'e.g. 3'));
 BREAD.forEach(b=>{
@@ -1213,18 +1263,13 @@ function doRunCalc(){
   // and held demand even at a potluck event. See the comment above CHILD_MEAT_FRACTION for detail.
   const adjGuests = guests===null ? null : (adults + children*CHILD_MEAT_FRACTION) * eventTypeMultiplier * (potluckMode ? POTLUCK_MULTIPLIER : 1);
   const adjGuestsMac = guests===null ? null : (adults + children*CHILD_MAC_FRACTION) * eventTypeMultiplier;
-  // How many distinct meat types are checked drives the meat-variety and two-meat-side adjustments
-  // (see MEAT_VARIETY_FACTORS / TWO_MEAT_SIDE_FACTOR above).
-  const meatTypeCount = [...MEATS, ...TURKEYS, ...RIBS].filter(x=>document.getElementById('chk_'+x.key).checked).length;
-  const meatVarietyFactor = MEAT_VARIETY_FACTORS[meatTypeCount] !== undefined ? MEAT_VARIETY_FACTORS[meatTypeCount] : 1.0;
-  const sideMeatFactor = meatTypeCount===2 ? TWO_MEAT_SIDE_FACTOR : 1.0;
 
   if(serviceMethod==='served' && guests===null){
     showFormError('Enter a guest count to calculate the full-service staffing fee.');
     return;
   }
 
-  const allItemKeys = [...MEATS.map(m=>m.key), ...TURKEYS.map(t=>t.key), ...RIBS.map(r=>r.key), ...SIDES.map(s=>s.key), BAKED_POTATO.key, CORNBREAD.key, ...BREAD.map(b=>b.key), SUPPLIES.key, TABLES.key];
+  const allItemKeys = [...MEATS.map(m=>m.key), ...TURKEYS.map(t=>t.key), ...RIBS.map(r=>r.key), ...SIDES.map(s=>s.key), BAKED_POTATO.key, CORNBREAD.key, ...BREAD.map(b=>b.key), ...SAUCES.map(s=>s.key), SUPPLIES.key, TABLES.key];
   const checkedKeys = allItemKeys.filter(k=>document.getElementById('chk_'+k).checked);
   if(checkedKeys.length===0){ showFormError('Check at least one menu item before building the ticket.'); return; }
   const needsGuestCount = checkedKeys.some(k=>itemModes[k]==='guests');
@@ -1264,7 +1309,7 @@ function doRunCalc(){
     if(itemModes[m.key]==='exact'){
       cookedLbs = Math.max(0, fieldVal ? Math.round(parseFloat(fieldVal)) : 0);
     } else {
-      const rate = fieldVal ? parseFloat(fieldVal) : m.cookedLbPerPerson*meatVarietyFactor;
+      const rate = fieldVal ? parseFloat(fieldVal) : m.cookedLbPerPerson;
       cookedLbs = roundUp(rate*adjGuests, 1);
     }
     const finalCookedLbs = Math.max(cookedLbs, m.min);
@@ -1273,10 +1318,10 @@ function doRunCalc(){
     orderTotal += cost;
     const cookHours = (m.cookHrFixed!==undefined ? m.cookHrFixed : m.avgPieceLb*m.cookHrPerLb) * 1.1;
     lineItems.push({name:m.name, amt:`${finalCookedLbs} lb`, cost, warn:null});
-    cookItems.push({name:m.name, cookHours, restMin:m.restMin, category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs});
+    cookItems.push({name:m.name, cookHours, restMin:m.restMin, category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin:m.tenderizeLeadMin, searMin:m.searMin});
     meatPans += Math.ceil(buyLbs / m.panLb);
     meatChecked = true;
-    meatCapacity += finalCookedLbs / (m.cookedLbPerPerson*meatVarietyFactor);
+    meatCapacity += finalCookedLbs / m.cookedLbPerPerson;
     rubMeatLb += buyLbs;
     smokedMeatTypesCount++;
     trackItems.push({key:m.key, ordered:buyLbs});
@@ -1301,7 +1346,7 @@ function doRunCalc(){
     if(itemModes[t.key]==='exact'){
       birds = Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1));
     } else {
-      const rate = fieldVal ? parseFloat(fieldVal) : t.cookedLbPerPerson*meatVarietyFactor;
+      const rate = fieldVal ? parseFloat(fieldVal) : t.cookedLbPerPerson;
       const rawBirds = (rate*adjGuests)/(t.avgBirdLb*t.cookedYieldPct);
       birds = Math.max(1, Math.ceil(rawBirds));
     }
@@ -1324,7 +1369,7 @@ function doRunCalc(){
     cookItems.push({name:t.name, cookHours, restMin:t.restMin, category:'Whole Turkey', twoDayPrep:t.twoDayPrep, prepStyle:t.prepStyle, cookMethod:t.cookMethod, fryMinutes, smokeHours, thawBrineDays:t.thawBrineDays});
     meatPans += birds;
     meatChecked = true;
-    meatCapacity += (birds*t.avgBirdLb*t.cookedYieldPct) / (t.cookedLbPerPerson*meatVarietyFactor);
+    meatCapacity += (birds*t.avgBirdLb*t.cookedYieldPct) / t.cookedLbPerPerson;
     rubMeatLb += birds*t.avgBirdLb;
     turkeyBirdsTotal += birds;
     if(t.cookMethod!=='fryer') smokedMeatTypesCount++;
@@ -1340,7 +1385,7 @@ function doRunCalc(){
     if(itemModes[r.key]==='exact'){
       racks = Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1));
     } else {
-      const rate = fieldVal ? parseFloat(fieldVal) : r.racksPerPerson*meatVarietyFactor;
+      const rate = fieldVal ? parseFloat(fieldVal) : r.racksPerPerson;
       racks = Math.max(1, Math.ceil(rate*adjGuests));
     }
     const cost = racks*r.fullPrice*MARKUP;
@@ -1349,7 +1394,7 @@ function doRunCalc(){
     cookItems.push({name:r.name, cookHours:r.cookHrFixed*1.1, restMin:r.restMin, category:'Cornerstone Ribs', twoDayPrep:r.twoDayPrep, prepStyle:r.prepStyle});
     meatPans += Math.ceil(racks / RACKS_PER_PAN);
     meatChecked = true;
-    meatCapacity += racks / (r.racksPerPerson*meatVarietyFactor);
+    meatCapacity += racks / r.racksPerPerson;
     smokedMeatTypesCount++;
     trackItems.push({key:r.key, ordered:racks});
   });
@@ -1364,7 +1409,7 @@ function doRunCalc(){
     if(itemModes[s.key]==='exact'){
       pans = Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1));
     } else {
-      const g = s.key==='mac' ? adjGuestsMac : adjGuests*sideMeatFactor; // Mac & Cheese uses its own kid/potluck adjustment — see comment above CHILD_MEAT_FRACTION; other sides are cut on two-meat events (TWO_MEAT_SIDE_FACTOR)
+      const g = s.key==='mac' ? adjGuestsMac : adjGuests; // Mac & Cheese uses its own kid/potluck adjustment — see comment above CHILD_MEAT_FRACTION
       pans = Math.max(1, Math.ceil(g/s.servesPerPan));
     }
     const cost = pans*s.price*MARKUP;
@@ -1373,7 +1418,7 @@ function doRunCalc(){
     shopLines.push({cat:'Sides', name:s.name, amt:`${pans} pan${pans>1?'s':''}`});
     sidePans += pans;
     sideChecked = true;
-    sideCapacity += (s.key==='mac' ? pans*s.servesPerPan : pans*s.servesPerPan/sideMeatFactor);
+    sideCapacity += pans*s.servesPerPan;
     trackItems.push({key:s.key, ordered:pans});
 
     if(s.key==='smashed'){
@@ -1573,6 +1618,50 @@ function doRunCalc(){
     }
   });
 
+  // sauces — sold as a flat per-guest add-on (like Service Supplies below); ozPerGuest/
+  // containerOz/SAUCE_BOTTLE_OZ below only size the shopping list & true cost, not the sell price
+  SAUCES.forEach(s=>{
+    if(!document.getElementById('chk_'+s.key).checked) return;
+    const fieldVal = document.getElementById('rate_'+s.key).value;
+    const count = itemModes[s.key]==='exact'
+      ? Math.max(1, Math.round(fieldVal ? parseFloat(fieldVal) : 1))
+      : guests;
+    const cost = count*s.pricePerGuest*MARKUP;
+    orderTotal += cost;
+    lineItems.push({name:s.name, amt:`${count} guests`, cost, warn:null});
+    const totalOz = count*s.ozPerGuest;
+    const batches = Math.max(1, Math.ceil(totalOz/s.containerOz));
+    const bottles = Math.max(1, Math.ceil(totalOz/SAUCE_BOTTLE_OZ));
+    const bottleCost = bottles*priceBookRate('sauceBottle');
+
+    if(s.key==='sbrsauce'){
+      shopLines.push({cat:'Sauces', name:s.name, amt:`${batches} jug${batches>1?'s':''}`});
+      const ci = computeRecipeCost(SBR_SAUCE_RECIPE, batches);
+      recipeItems.push({
+        recipeType: 'sbrsauce', name:s.name, batches, sellPrice:cost,
+        ingredientCost: ci.cost + bottleCost, costsKnown: ci.known+1, costsTotal: ci.total+1,
+        jugs: batches, bottles, prepMin:10, cookMin:0
+      });
+    }
+    if(s.key==='buckssauce'){
+      shopLines.push({cat:'Sauces', name:s.name, amt:`${batches} batch${batches>1?'es':''}`});
+      const r = BUCKS_SAUCE_RECIPE;
+      const ci = computeRecipeCost(r, batches);
+      recipeItems.push({
+        recipeType: 'buckssauce', name:s.name, batches, sellPrice:cost,
+        ingredientCost: ci.cost + bottleCost, costsKnown: ci.known+1, costsTotal: ci.total+1,
+        mustardCup: r.mustardCup*batches,
+        ketchupCup: r.ketchupCup*batches,
+        vinegarTbsp: r.vinegarTbsp*batches,
+        saltTbsp: r.saltTbsp*batches,
+        pepperTbsp: r.pepperTbsp*batches,
+        worcestershireTbsp: r.worcestershireTbsp*batches,
+        bottles,
+        prepMin: 5, cookMin: 0
+      });
+    }
+  });
+
   // service supplies — plates, utensils & napkins
   if(document.getElementById('chk_platesutensils').checked){
     const fieldVal = document.getElementById('rate_platesutensils').value;
@@ -1610,10 +1699,14 @@ function doRunCalc(){
   // schedule smoker items backward from serve time (natural/ideal times, before conflict resolution)
   cookItems.forEach(c=>{
     const pullOff = new Date(serveDT.getTime() - plateBuffer*60000 - c.restMin*60000);
-    const smokerStart = new Date(pullOff.getTime() - c.cookHours*3600000);
-    c.pullOff = pullOff; c.smokerStart = smokerStart;
+    // reverse-sear items (tri tip): the sear happens off the smoker, right before the rest window,
+    // so it pushes smokerStart earlier by searMin without touching pullOff/rest or anyone else's math
+    const searStart = c.searMin ? new Date(pullOff.getTime() - c.searMin*60000) : null;
+    const smokerStart = new Date((searStart||pullOff).getTime() - c.cookHours*3600000);
+    c.pullOff = pullOff; c.smokerStart = smokerStart; c.searStart = searStart;
     if(c.twoDayPrep){
       c.day2Start = new Date(smokerStart.getTime() - 60*60000); // Day 2: dry brine/injection applied here, moments before cooking — unchanged by thawBrineDays below
+      if(c.tenderizeLeadMin) c.tenderizeStart = new Date(c.day2Start.getTime() - c.tenderizeLeadMin*60000); // tri tip only: mechanical tenderize (Jaccard) right before injecting, per researched expert order
       const leadHours = c.thawBrineDays ? c.thawBrineDays*24 : 24; // a whole frozen turkey needs days in the fridge to thaw+brine, not just one overnight (see TURKEYS)
       c.day1Start = new Date(c.day2Start.getTime() - leadHours*3600000); // Day 1: purchase meat, dry brine, make injection — or for a long-lead item, pull from the freezer and begin thaw+brine
     } else {
@@ -1733,7 +1826,12 @@ function doRunCalc(){
       if(t.item.roastEnd.getTime() > serveDT.getTime()-plateBuffer*60000) prepConflict = true;
     } else if(t.twoDay){
       t.item.day2Start = start;
-      if(delay>0){ t.item.smokerStart = new Date(t.item.smokerStart.getTime()+delay); t.item.pullOff = new Date(t.item.pullOff.getTime()+delay); }
+      if(delay>0){
+        t.item.smokerStart = new Date(t.item.smokerStart.getTime()+delay);
+        t.item.pullOff = new Date(t.item.pullOff.getTime()+delay);
+        if(t.item.searStart) t.item.searStart = new Date(t.item.searStart.getTime()+delay);
+        if(t.item.tenderizeStart) t.item.tenderizeStart = new Date(t.item.tenderizeStart.getTime()+delay);
+      }
       if(t.item.pullOff.getTime()+t.item.restMin*60000 > serveDT.getTime()-plateBuffer*60000) prepConflict = true;
     } else {
       t.item.prepStart = start;
@@ -1869,8 +1967,8 @@ function renderTimeline(plan){
   const day1Deadlines = plan.cookItems.filter(c=>c.twoDayPrep && !c.thawBrineDays).map(c=>c.day1Start.getTime());
   if(day1Deadlines.length){
     const earliestDay1 = new Date(Math.min(...day1Deadlines));
-    const needsBrine = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='salt' || c.prepStyle==='inject'));
-    const needsInjection = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='inject' || c.prepStyle==='inject-only'));
+    const needsBrine = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='salt' || c.prepStyle==='inject' || c.prepStyle==='inject-tenderize'));
+    const needsInjection = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='inject' || c.prepStyle==='inject-only' || c.prepStyle==='inject-tenderize'));
     let day1Label = 'Grocery Shopping Day — buy all meat';
     if(needsBrine && needsInjection) day1Label += ', dry brine, and make injections';
     else if(needsBrine) day1Label += ' and dry brine';
@@ -1886,6 +1984,11 @@ function renderTimeline(plan){
       cookEvents.push({t:c.day2Start, label:`Rub ${c.name}`});
     } else if(c.twoDayPrep && c.prepStyle==='inject-only'){
       cookEvents.push({t:c.day2Start, label:`Inject &amp; rub ${c.name}`});
+    } else if(c.twoDayPrep && c.prepStyle==='inject-tenderize'){
+      // tri tip only: mechanical tenderize (Jaccard/blade) first, then inject & season — researched
+      // expert order, since tenderizing opens channels the injection liquid can actually penetrate
+      cookEvents.push({t:c.tenderizeStart, label:`Tenderize ${c.name} (Jaccard/blade tenderizer)`});
+      cookEvents.push({t:c.day2Start, label:`Inject &amp; season ${c.name}`});
     } else if(c.twoDayPrep){
       cookEvents.push({t:c.day2Start, label:`Inject &amp; rub ${c.name}`});
     } else {
@@ -1900,7 +2003,14 @@ function renderTimeline(plan){
     } else {
       cookEvents.push({t:c.smokerStart, label:`${c.name} goes on smoker (${(c.cookHours).toFixed(1)} hr cook)`});
     }
-    cookEvents.push({t:c.pullOff, label:`Pull ${c.name}, rest ${c.restMin} min`});
+    if(c.searStart){
+      // tri tip only: pull off the smoker at the internal-temp pull point and reverse-sear over
+      // high heat before resting — researched expert order (smoke to ~115°F, sear 1-4 min/side)
+      cookEvents.push({t:c.searStart, label:`Pull ${c.name} off smoker, sear over high heat (${c.searMin} min, 1-4 min per side)`});
+      cookEvents.push({t:c.pullOff, label:`Rest ${c.name} ${c.restMin} min, then slice across the grain`});
+    } else {
+      cookEvents.push({t:c.pullOff, label:`Pull ${c.name}, rest ${c.restMin} min`});
+    }
   });
   plan.recipeItems.forEach(r=>{
     if(r.recipeType==='coleslaw' || r.recipeType==='potatosalad'){
@@ -1922,6 +2032,10 @@ function renderTimeline(plan){
       cookEvents.push({t:bakeStart, label:`Bake ${r.name} at 375°F (~${r.bakeMin} min, golden brown)`});
     } else if(r.recipeType==='caesar'){
       cookEvents.push({t:r.prepStart, label:`Chop &amp; pan romaine, set out croutons, parmesan &amp; dressing for ${r.name} (${r.batches} batch${r.batches>1?'es':''})`});
+    } else if(r.recipeType==='buckssauce'){
+      cookEvents.push({t:r.prepStart, label:`Mix together ${r.name} &amp; fill ${r.bottles} squeeze bottle${r.bottles>1?'s':''} (${r.batches} batch${r.batches>1?'es':''})`});
+    } else if(r.recipeType==='sbrsauce'){
+      cookEvents.push({t:r.prepStart, label:`Fill ${r.bottles} squeeze bottle${r.bottles>1?'s':''} with ${r.name}`});
     } else {
       cookEvents.push({t:r.prepStart, label:`Boil, dry &amp; smash ${r.name} (${r.batches} batch${r.batches>1?'es':''})`});
       cookEvents.push({t:r.roastStart, label:`Roast ${r.name} (${r.cookMin} min, ${r.sheetPans} sheet pan${r.sheetPans>1?'s':''})`});
@@ -1979,7 +2093,7 @@ function renderResults(plan){
   const foodShopLines = plan.shopLines.filter(s=>s.cat!=='Supplies');
   const supplyShopLines = plan.shopLines.filter(s=>s.cat==='Supplies');
   if(foodShopLines.length){
-    sh += `<div class="shop-cat">Sides &amp; Bread</div><ul class="shop-list">`;
+    sh += `<div class="shop-cat">Sides, Bread &amp; Sauces</div><ul class="shop-list">`;
     sh += foodShopLines.map(s=>`<li><span>${s.name}</span><span>${s.amt}</span></li>`).join('');
     sh += `</ul>`;
   }
@@ -2027,6 +2141,17 @@ function renderResults(plan){
         sh += `<li><span>Seasoned Croutons (40oz bag) — for the side</span><span>${Math.ceil(r.croutonsOz/40)} bag${Math.ceil(r.croutonsOz/40)>1?'s':''}</span></li>`;
         sh += `<li><span>Shredded Parmesan (6oz bag) — for the side</span><span>${Math.ceil(r.parmesanOz/6)} bag${Math.ceil(r.parmesanOz/6)>1?'s':''}</span></li>`;
         sh += `<li><span>Caesar Dressing (16oz bottle) — for the side</span><span>${Math.ceil(r.dressingOz/16)} bottle${Math.ceil(r.dressingOz/16)>1?'s':''}</span></li>`;
+      } else if(r.recipeType==='buckssauce'){
+        sh += `<li><span>Yellow mustard</span><span>${r.mustardCup.toFixed(2)} cups</span></li>`;
+        sh += `<li><span>Ketchup</span><span>${r.ketchupCup.toFixed(2)} cups</span></li>`;
+        sh += `<li><span>White distilled vinegar</span><span>${r.vinegarTbsp.toFixed(2)} tbsp</span></li>`;
+        sh += `<li><span>Salt</span><span>${r.saltTbsp.toFixed(2)} tbsp</span></li>`;
+        sh += `<li><span>Black pepper, coarse ground</span><span>${r.pepperTbsp.toFixed(2)} tbsp</span></li>`;
+        sh += `<li><span>Worcestershire sauce</span><span>${r.worcestershireTbsp.toFixed(2)} tbsp</span></li>`;
+        sh += `<li><span>TableCraft 32oz INVERTAtop squeeze bottle</span><span>${r.bottles} bottle${r.bottles>1?'s':''}</span></li>`;
+      } else if(r.recipeType==='sbrsauce'){
+        sh += `<li><span>Sweet Baby Ray's BBQ Sauce (1 gal jug)</span><span>${r.jugs} jug${r.jugs>1?'s':''}</span></li>`;
+        sh += `<li><span>TableCraft 32oz INVERTAtop squeeze bottle</span><span>${r.bottles} bottle${r.bottles>1?'s':''}</span></li>`;
       } else {
         sh += `<li><span>Baby potatoes</span><span>${r.potatoesLb} lb</span></li>`;
         sh += `<li><span>Kosher salt (for boiling)</span><span>${r.boilSaltTbsp} tbsp</span></li>`;
@@ -2555,8 +2680,8 @@ function downloadICS(){
   const day1Deadlines = plan.cookItems.filter(c=>c.twoDayPrep && !c.thawBrineDays).map(c=>c.day1Start.getTime());
   if(day1Deadlines.length){
     const earliestDay1 = new Date(Math.min(...day1Deadlines));
-    const needsBrine = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='salt' || c.prepStyle==='inject'));
-    const needsInjection = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='inject' || c.prepStyle==='inject-only'));
+    const needsBrine = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='salt' || c.prepStyle==='inject' || c.prepStyle==='inject-tenderize'));
+    const needsInjection = plan.cookItems.some(c=>c.twoDayPrep && !c.thawBrineDays && (c.prepStyle==='inject' || c.prepStyle==='inject-only' || c.prepStyle==='inject-tenderize'));
     let day1Label = 'Cornerstone: Grocery Shopping Day — buy all meat';
     if(needsBrine && needsInjection) day1Label += ', dry brine, and make injections';
     else if(needsBrine) day1Label += ' and dry brine';
@@ -2572,6 +2697,9 @@ function downloadICS(){
       evs.push({start:c.day2Start, minutes:60, title:`Cornerstone: Rub ${c.name}`});
     } else if(c.twoDayPrep && c.prepStyle==='inject-only'){
       evs.push({start:c.day2Start, minutes:60, title:`Cornerstone: Inject & rub ${c.name}`});
+    } else if(c.twoDayPrep && c.prepStyle==='inject-tenderize'){
+      evs.push({start:c.tenderizeStart, minutes:c.tenderizeLeadMin, title:`Cornerstone: Tenderize ${c.name} (Jaccard/blade tenderizer)`});
+      evs.push({start:c.day2Start, minutes:60, title:`Cornerstone: Inject & season ${c.name}`});
     } else if(c.twoDayPrep){
       evs.push({start:c.day2Start, minutes:60, title:`Cornerstone: Inject & rub ${c.name}`});
     } else {
@@ -2586,7 +2714,12 @@ function downloadICS(){
     } else {
       evs.push({start:c.smokerStart, minutes:Math.round(c.cookHours*60), title:`Cornerstone: ${c.name} on smoker`});
     }
-    evs.push({start:c.pullOff, minutes:c.restMin, title:`Cornerstone: Pull & rest ${c.name}`});
+    if(c.searStart){
+      evs.push({start:c.searStart, minutes:c.searMin, title:`Cornerstone: Pull ${c.name} off smoker, sear over high heat`});
+      evs.push({start:c.pullOff, minutes:c.restMin, title:`Cornerstone: Rest & slice ${c.name} across the grain`});
+    } else {
+      evs.push({start:c.pullOff, minutes:c.restMin, title:`Cornerstone: Pull & rest ${c.name}`});
+    }
   });
   plan.recipeItems.forEach(r=>{
     if(r.recipeType==='coleslaw' || r.recipeType==='potatosalad'){
@@ -2608,6 +2741,10 @@ function downloadICS(){
       evs.push({start:bakeStart, minutes:r.bakeMin, title:`Cornerstone: Bake ${r.name} at 375°F`});
     } else if(r.recipeType==='caesar'){
       evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Chop & pan romaine, set out croutons, parmesan & dressing for ${r.name}`});
+    } else if(r.recipeType==='buckssauce'){
+      evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Mix together & bottle ${r.name}`});
+    } else if(r.recipeType==='sbrsauce'){
+      evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Bottle ${r.name}`});
     } else {
       evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Boil, dry & smash ${r.name}`});
       evs.push({start:r.roastStart, minutes:r.cookMin, title:`Cornerstone: Roast ${r.name}`});

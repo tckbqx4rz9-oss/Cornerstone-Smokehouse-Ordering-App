@@ -698,6 +698,13 @@ const SAUCES = [
 // Standard markup applied to raw cost to get client-facing price, if/when enabled.
 // Set to 1 (no markup) for now — change back to e.g. 1.35 for a 35% markup.
 const MARKUP = 1;
+// Schedule was running too close to serve time, so every cook/prep/bake/rest duration that
+// feeds the backward-scheduling math gets an extra 10% on top. Meats/turkeys/ribs already had
+// a hidden *1.1 baked into their cook-time formula (below) — per Brent, that one stacks with
+// this too (TIME_BUFFER*TIME_BUFFER, ~21% total), rather than being replaced by it. Everything
+// else that previously had no pad at all (sides/bread prep & cook time, rolls' rise/bake/coat,
+// rest times, tri tip's tenderize/sear windows) gets a single fresh TIME_BUFFER (10%).
+const TIME_BUFFER = 1.1;
 // Cutlery kit: $11.29/100 ($0.1129 each). Plates: $12.99/125 ($0.10392 each). Combined ≈ $0.22/guest.
 const SUPPLIES = {key:'platesutensils', name:'Plates, Utensils &amp; Napkins', pricePerGuest:0.22};
 const TABLES = {key:'tableslinens', name:'Tables &amp; Table Linens', pricePerTable:12.00, guestsPerTable:8}; // PLACEHOLDER PRICE — confirm real cost with your rental vendor and update this number
@@ -755,8 +762,9 @@ const PRICE_BOOK = {
   cornbreadMix:     { label:"Krusteaz Professional Southern Style Cornbread Mix", price:10.19, size:5, unit:'lb' },
   buttermilk:       { label:"Kroger Cultured 1.5% Reduced Fat Buttermilk (quart)", price:2.69, size:4, unit:'cup' }, // 32floz qt = 4 cups; cheaper per-oz than the $1.59/16floz pint
   honeyPowder:      { label:"Unpretentious Honey Powder", price:24.49, size:44.8, unit:'oz', ozPerCup:6.768 }, // 2.8lb jar via Amazon/Axio Supply; density from the generic honey-powder label serving of 1 tsp=4g since this SKU doesn't list its own — verify against your jar if precision matters
-  creamedCorn:      { label:"Great Value Cream Style Sweet Corn", price:0.82, size:14.75, unit:'floz' }, // can's weight-oz treated as fl oz, consistent with how this was originally priced
+  cornKernel:       { label:"Great Value Whole Kernel Corn", price:0.62, size:15, unit:'floz' }, // 15oz can, $7.48/12-pack ($0.62/can) — regular can was out of stock when priced, flagged pending a real receipt scan like the other placeholder prices
   rollsBag:         { label:"Rhodes Bake-N-Serv Texas Rolls (48oz bag / 24 rolls)", price:5.12, size:1, unit:'bag' },
+  parchmentPaper:   { label:"Great Value Non-Stick Parchment Paper (50 sq ft roll)", price:3.16, size:26, unit:'sheet' }, // 15"x40' roll cut into ~26 half-sheet (18"x13") pan liners — my own yield estimate, not printed on the package
   thyme:            { label:"McCormick Ground Thyme", price:19.09, size:11, unit:'oz', ozPerCup:4.8 },
   rosemary:         { label:"McCormick Ground Rosemary", price:27.89, size:11, unit:'oz', ozPerCup:4.8 },
   chiliPowder:      { label:"Chili Powder (Monarch)", price:48.69, size:94, unit:'oz', ozPerCup:3.7 },
@@ -911,7 +919,7 @@ const CORNBREAD_RECIPE = {
   butterTbspPerBatch: 3,
   oilTbspPerBatch: 3,
   honeyPowderTbspPerBatch: 3,
-  creamedCornCupPerBatch: 0.75, // direct swap for the corn kernels originally in the recipe
+  cornKernelCupPerBatch: 0.75, // switched back from cream-style corn to whole kernel corn (same 0.75 cup measurement)
   prepMin: 10, // whisk wet, stir in dry, fold in corn, pour
   cookMin: 25, // bake to 190°F internal — cookie sheet runs ~18-22 min, 9x13 runs ~22-28 min
   bakeAhead: true, // baked the day before, reheated on serve day (oven can't run two things at once)
@@ -923,25 +931,34 @@ const CORNBREAD_RECIPE = {
     butterTbspPerBatch: () => priceBookRate('butter','tbsp'),
     oilTbspPerBatch: () => priceBookRate('neutralOil','tbsp'),
     honeyPowderTbspPerBatch: () => priceBookRate('honeyPowder','tbsp'),
-    creamedCornCupPerBatch: () => priceBookRate('creamedCorn','cup')
+    cornKernelCupPerBatch: () => priceBookRate('cornKernel','cup')
   }
 };
 const ROLLS_RECIPE = {
   batchServes: 24, // one bag (24 rolls) matches the recipe's real batch yield
   bagsPerBatch: 1, // the Rhodes roll bag itself — 1 batch is defined as 1 bag
+  parchmentSheetsPerBatch: 1, // one half-sheet liner per batch/pan
   parmesanCupPerBatch: 1,
   garlicPowderTbspPerBatch: 2,
   butterCupPerBatch: 1, // 2 cubes, not margarine
   thymeTspPerBatch: 2,
   rosemaryTspPerBatch: 3,
-  overnightMin: 5, // Day 1: place frozen rolls on sheet, cover, refrigerate
-  coatMin: 15, // Day 2: melt butter, mix in cheese/garlic, roll each roll in butter mixture
-  riseMin: 120, // let rise ~2 hr or until doubled
-  bakeMin: 28, // bake at 375°F — real event data: 2 pans took 26-30 min, well past the old 13-15 min estimate
-  bakeAhead: true, // baked the day before, reheated on serve day (oven can't run two things at once)
+  // Night before bake day: melt butter, mix in cheese/garlic/herbs, coat each frozen roll, arrange
+  // on a parchment-lined (or sprayed) pan, cover & refrigerate overnight. Replaces the old separate
+  // "place frozen rolls on sheet" (Day 1) + "coat in butter" (Day 2) steps — same job, done once.
+  overnightMin: 20,
+  prepMin: 2, // bake day: pull the pan from the fridge, uncover
+  // Replaces the old 2-hr warm rise, which was overproofing the dough (real batches came out
+  // over-risen and collapsed). 30 min on the counter while the oven preheats is enough to take
+  // the chill off — poke-test before baking: dough should slowly spring back, not stay dented.
+  counterRestMin: 30,
+  bakeMin: 22, // bake at 350°F to 190° internal, single pan — the old 375°F/28 min was sized for 2 pans baking at once and overbaked a single pan
+  cookMin: 52, // counterRestMin + bakeMin, back-to-back on bake day
+  bakeAhead: true, // coated/rested/baked the day before, reheated on serve day (oven can't run two things at once)
   reheatMin: 10,
   costs: {
     bagsPerBatch: () => priceBookRate('rollsBag'),
+    parchmentSheetsPerBatch: () => priceBookRate('parchmentPaper'),
     parmesanCupPerBatch: () => priceBookRate('parmesan','cup'),
     garlicPowderTbspPerBatch: () => priceBookRate('garlicPowder','tbsp'),
     butterCupPerBatch: () => priceBookRate('butter','cup'),
@@ -987,7 +1004,9 @@ const TURKEY_SEASONING_RECIPE = {
 // raw purchase lb (buyLbs) instead of bird count, since these aren't sold as whole units. Rates
 // below are derived from real usage: 20 lb chicken -> 1 container; 2 pork shoulders (~19 lb each,
 // ~38 lb total) -> 1 container; 1 whole brisket (avgPieceLb 16) -> 1 container + 1/2 cup Au Jus.
-// Tri tip isn't included yet — no injection recipe given for it.
+// Tri tip uses the same recipe/rate as brisket (per Brent) — same beef cut, same per-lb dose,
+// so a small tri tip order naturally scales down to a fraction of a container rather than
+// needing its own separate ratio.
 const MEAT_INJECTION_RECIPE = {
   chicken: {
     containersPerLb: 1/20,
@@ -999,6 +1018,14 @@ const MEAT_INJECTION_RECIPE = {
   },
   brisket: {
     containersPerLb: 1/16,
+    auJusCupPerLb: 0.5/16,
+    costs: {
+      containersPerLb: () => priceBookRate('knorrBeefBase'),
+      auJusCupPerLb: () => priceBookRate('auJus','cup')
+    }
+  },
+  tritip: {
+    containersPerLb: 1/16, // same rate as brisket
     auJusCupPerLb: 0.5/16,
     costs: {
       containersPerLb: () => priceBookRate('knorrBeefBase'),
@@ -1316,9 +1343,9 @@ function doRunCalc(){
     const buyLbs = Math.ceil(finalCookedLbs / m.cookedYieldPct); // raw purchase weight, shopping-list only
     const cost = finalCookedLbs*m.price*MARKUP;
     orderTotal += cost;
-    const cookHours = (m.cookHrFixed!==undefined ? m.cookHrFixed : m.avgPieceLb*m.cookHrPerLb) * 1.1;
+    const cookHours = (m.cookHrFixed!==undefined ? m.cookHrFixed : m.avgPieceLb*m.cookHrPerLb) * TIME_BUFFER * TIME_BUFFER;
     lineItems.push({name:m.name, amt:`${finalCookedLbs} lb`, cost, warn:null});
-    cookItems.push({name:m.name, cookHours, restMin:m.restMin, category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin:m.tenderizeLeadMin, searMin:m.searMin});
+    cookItems.push({name:m.name, cookHours, restMin:Math.round(m.restMin*TIME_BUFFER), category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin: m.tenderizeLeadMin ? Math.round(m.tenderizeLeadMin*TIME_BUFFER) : undefined, searMin: m.searMin ? Math.round(m.searMin*TIME_BUFFER) : undefined});
     meatPans += Math.ceil(buyLbs / m.panLb);
     meatChecked = true;
     meatCapacity += finalCookedLbs / m.cookedLbPerPerson;
@@ -1355,18 +1382,19 @@ function doRunCalc(){
     const turkeyCookedLbs = Math.round(birds*t.avgBirdLb*t.cookedYieldPct);
     lineItems.push({name:t.name, amt:`${birds} whole (~${birds*t.avgBirdLb} lb, ~${turkeyCookedLbs} lb cooked)`, cost, warn:null});
     let cookHours, fryMinutes, smokeHours;
+    const TB2 = TIME_BUFFER * TIME_BUFFER; // stacked, same as meats/ribs
     if(t.cookMethod==='smoker'){
-      cookHours = t.smokeHours*1.1;
-      smokeHours = t.smokeHours*1.1;
+      cookHours = t.smokeHours*TB2;
+      smokeHours = t.smokeHours*TB2;
     } else if(t.cookMethod==='fryer'){
-      cookHours = (t.fryMinutes/60)*1.1;
-      fryMinutes = Math.round(t.fryMinutes*1.1);
-    } else { // smoker+fryer — apply the same 10% buffer to the stated total, then split it back into a smoke portion and a buffered fry portion
-      cookHours = t.totalHours*1.1;
-      fryMinutes = Math.round(t.fryMinutes*1.1);
+      cookHours = (t.fryMinutes/60)*TB2;
+      fryMinutes = Math.round(t.fryMinutes*TB2);
+    } else { // smoker+fryer — apply the same stacked buffer to the stated total, then split it back into a smoke portion and a buffered fry portion
+      cookHours = t.totalHours*TB2;
+      fryMinutes = Math.round(t.fryMinutes*TB2);
       smokeHours = cookHours - fryMinutes/60;
     }
-    cookItems.push({name:t.name, cookHours, restMin:t.restMin, category:'Whole Turkey', twoDayPrep:t.twoDayPrep, prepStyle:t.prepStyle, cookMethod:t.cookMethod, fryMinutes, smokeHours, thawBrineDays:t.thawBrineDays});
+    cookItems.push({name:t.name, cookHours, restMin:Math.round(t.restMin*TIME_BUFFER), category:'Whole Turkey', twoDayPrep:t.twoDayPrep, prepStyle:t.prepStyle, cookMethod:t.cookMethod, fryMinutes, smokeHours, thawBrineDays:t.thawBrineDays});
     meatPans += birds;
     meatChecked = true;
     meatCapacity += (birds*t.avgBirdLb*t.cookedYieldPct) / t.cookedLbPerPerson;
@@ -1391,7 +1419,7 @@ function doRunCalc(){
     const cost = racks*r.fullPrice*MARKUP;
     orderTotal += cost;
     lineItems.push({name:r.name, amt:`${racks} full racks`, cost, warn:null});
-    cookItems.push({name:r.name, cookHours:r.cookHrFixed*1.1, restMin:r.restMin, category:'Cornerstone Ribs', twoDayPrep:r.twoDayPrep, prepStyle:r.prepStyle});
+    cookItems.push({name:r.name, cookHours:r.cookHrFixed*TIME_BUFFER*TIME_BUFFER, restMin:Math.round(r.restMin*TIME_BUFFER), category:'Cornerstone Ribs', twoDayPrep:r.twoDayPrep, prepStyle:r.prepStyle});
     meatPans += Math.ceil(racks / RACKS_PER_PAN);
     meatChecked = true;
     meatCapacity += racks / r.racksPerPerson;
@@ -1569,7 +1597,7 @@ function doRunCalc(){
       butterTbsp: cbR.butterTbspPerBatch*cbBatches,
       oilTbsp: cbR.oilTbspPerBatch*cbBatches,
       honeyPowderTbsp: cbR.honeyPowderTbspPerBatch*cbBatches,
-      creamedCornCup: cbR.creamedCornCupPerBatch*cbBatches,
+      cornKernelCup: cbR.cornKernelCupPerBatch*cbBatches,
       prepMin: cbR.prepMin, cookMin: cbR.cookMin,
       bakeAhead: cbR.bakeAhead, reheatMin: cbR.reheatMin
     });
@@ -1604,15 +1632,16 @@ function doRunCalc(){
         overnightPrep: true,
         name: b.name, batches, bagsToBuy, sellPrice: cost,
         ingredientCost: ci.cost, costsKnown: ci.known, costsTotal: ci.total,
+        parchmentSheets: bagsToBuy, // one liner per physical pan/bag prepped, not the fractional ideal-batch count
         parmesanCup: r.parmesanCupPerBatch*batches,
         garlicPowderTbsp: r.garlicPowderTbspPerBatch*batches,
         butterCup: r.butterCupPerBatch*batches,
         thymeTsp: r.thymeTspPerBatch*batches,
         rosemaryTsp: r.rosemaryTspPerBatch*batches,
         overnightMin: r.overnightMin,
-        coatMin: r.coatMin, riseMin: r.riseMin, bakeMin: r.bakeMin,
-        prepMin: r.coatMin, // only the hands-on coating step blocks other same-day prep
-        cookMin: r.riseMin + r.bakeMin, // rise + bake both run unattended, back-to-back
+        prepMin: r.prepMin,
+        counterRestMin: r.counterRestMin, bakeMin: r.bakeMin,
+        cookMin: r.cookMin, // counterRestMin + bakeMin, back-to-back on bake day
         bakeAhead: r.bakeAhead, reheatMin: r.reheatMin
       });
     }
@@ -1712,6 +1741,18 @@ function doRunCalc(){
     } else {
       c.prepStart = new Date(smokerStart.getTime() - 60*60000); // ribs: trim & rub same day
     }
+  });
+  // Apply the same extra 10% buffer to every recipeItem's hands-on/cook/bake duration — none of
+  // these had any pad before, so it's a single fresh TIME_BUFFER each, not stacked. Scaling
+  // counterRestMin/bakeMin by the same factor as the cookMin they were derived from (rolls:
+  // cookMin=counterRestMin+bakeMin) keeps them consistent with each other.
+  recipeItems.forEach(r=>{
+    r.prepMin = Math.round(r.prepMin*TIME_BUFFER);
+    r.cookMin = Math.round(r.cookMin*TIME_BUFFER);
+    if(r.reheatMin) r.reheatMin = Math.round(r.reheatMin*TIME_BUFFER);
+    if(r.counterRestMin) r.counterRestMin = Math.round(r.counterRestMin*TIME_BUFFER);
+    if(r.bakeMin) r.bakeMin = Math.round(r.bakeMin*TIME_BUFFER);
+    if(r.overnightMin) r.overnightMin = Math.round(r.overnightMin*TIME_BUFFER);
   });
   // schedule made-from-scratch recipe items (boil/smash, then roast) backward from serve time
   recipeItems.forEach(r=>{
@@ -1902,8 +1943,8 @@ function doRunCalc(){
     };
   }
 
-  // by-the-pound meat injections (chicken/pork/brisket) — one entry per checked meat that has
-  // a tracked recipe in MEAT_INJECTION_RECIPE, scaled off its raw buyLbs for the event
+  // by-the-pound meat injections (chicken/pork/brisket/tri tip) — one entry per checked meat that
+  // has a tracked recipe in MEAT_INJECTION_RECIPE, scaled off its raw buyLbs for the event
   const meatInjectionInfo = [];
   Object.keys(meatInjectionLbs).forEach(key=>{
     const r = MEAT_INJECTION_RECIPE[key];
@@ -2025,11 +2066,11 @@ function renderTimeline(plan){
       cookEvents.push({t:r.prepStart, label:`Mix &amp; pour ${r.name} (${r.batches} batch${r.batches>1?'es':''})`});
       cookEvents.push({t:r.roastStart, label:`Bake ${r.name} (${r.cookMin} min, 190° internal)`});
     } else if(r.recipeType==='rolls'){
-      const bakeStart = new Date(r.roastStart.getTime() + r.riseMin*60000);
-      cookEvents.push({t:r.day1Start, label:`Place frozen ${r.name} on sheet, cover &amp; refrigerate overnight (${r.bagsToBuy} bag${r.bagsToBuy>1?'s':''})`});
-      cookEvents.push({t:r.prepStart, label:`Melt butter, mix in cheese &amp; garlic, coat ${r.name}`});
-      cookEvents.push({t:r.roastStart, label:`Let ${r.name} rise ~${Math.round(r.riseMin/60)} hr or until doubled`});
-      cookEvents.push({t:bakeStart, label:`Bake ${r.name} at 375°F (~${r.bakeMin} min, golden brown)`});
+      const bakeStart = new Date(r.roastStart.getTime() + r.counterRestMin*60000);
+      cookEvents.push({t:r.day1Start, label:`Melt butter, mix in cheese/garlic, coat ${r.name}, place on parchment-lined pan &amp; refrigerate overnight (${r.bagsToBuy} bag${r.bagsToBuy>1?'s':''})`});
+      cookEvents.push({t:r.prepStart, label:`Pull ${r.name} pan from the fridge, uncover`});
+      cookEvents.push({t:r.roastStart, label:`Let ${r.name} rest on the counter ~${r.counterRestMin} min while oven preheats (poke-test before baking)`});
+      cookEvents.push({t:bakeStart, label:`Bake ${r.name} at 350°F (~${r.bakeMin} min, 190° internal)`});
     } else if(r.recipeType==='caesar'){
       cookEvents.push({t:r.prepStart, label:`Chop &amp; pan romaine, set out croutons, parmesan &amp; dressing for ${r.name} (${r.batches} batch${r.batches>1?'es':''})`});
     } else if(r.recipeType==='buckssauce'){
@@ -2128,9 +2169,10 @@ function renderResults(plan){
         sh += `<li><span>Butter, melted</span><span>${r.butterTbsp.toFixed(2)} tbsp</span></li>`;
         sh += `<li><span>Neutral oil</span><span>${r.oilTbsp.toFixed(2)} tbsp</span></li>`;
         sh += `<li><span>Honey powder</span><span>${r.honeyPowderTbsp.toFixed(2)} tbsp</span></li>`;
-        sh += `<li><span>Cream style corn</span><span>${r.creamedCornCup.toFixed(2)} cups</span></li>`;
+        sh += `<li><span>Whole kernel corn</span><span>${r.cornKernelCup.toFixed(2)} cups</span></li>`;
       } else if(r.recipeType==='rolls'){
         sh += `<li><span>Rhodes Texas rolls — buy</span><span>${r.bagsToBuy} bag${r.bagsToBuy>1?'s':''} of 24</span></li>`;
+        sh += `<li><span>Parchment paper (half-sheet liners)</span><span>${r.parchmentSheets} ct</span></li>`;
         sh += `<li><span>Grated parmesan cheese</span><span>${r.parmesanCup.toFixed(2)} cups</span></li>`;
         sh += `<li><span>Garlic powder</span><span>${r.garlicPowderTbsp.toFixed(2)} tbsp</span></li>`;
         sh += `<li><span>Butter (not margarine)</span><span>${r.butterCup.toFixed(2)} cups (${(r.butterCup*2).toFixed(1)} cubes)</span></li>`;
@@ -2190,7 +2232,7 @@ function renderResults(plan){
   if(plan.meatInjectionInfo && plan.meatInjectionInfo.length){
     plan.meatInjectionInfo.forEach(mi=>{
       sh += `<div class="shop-cat">${mi.name} Injection — ${mi.buyLbs} lb</div><ul class="shop-list">`;
-      const knorrLabel = mi.key==='brisket' ? 'Knorr Beef Base (16 oz container)' : 'Knorr Roasted Chicken Base (16 oz container)';
+      const knorrLabel = (mi.key==='brisket' || mi.key==='tritip') ? 'Knorr Beef Base (16 oz container)' : 'Knorr Roasted Chicken Base (16 oz container)';
       sh += `<li><span>${knorrLabel}</span><span>${mi.containers.toFixed(2)} containers</span></li>`;
       sh += `<li><span>Water, for prepared injection</span><span>${(mi.containers*8).toFixed(1)} qt (8 qt per container)</span></li>`;
       if(mi.auJusCups !== undefined){
@@ -2734,11 +2776,11 @@ function downloadICS(){
       evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Mix & pour ${r.name}`});
       evs.push({start:r.roastStart, minutes:r.cookMin, title:`Cornerstone: Bake ${r.name}`});
     } else if(r.recipeType==='rolls'){
-      const bakeStart = new Date(r.roastStart.getTime() + r.riseMin*60000);
-      evs.push({start:r.day1Start, minutes:r.overnightMin, title:`Cornerstone: Place frozen ${r.name} on sheet & refrigerate overnight`});
-      evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Coat ${r.name} in butter mixture`});
-      evs.push({start:r.roastStart, minutes:r.riseMin, title:`Cornerstone: ${r.name} rising`});
-      evs.push({start:bakeStart, minutes:r.bakeMin, title:`Cornerstone: Bake ${r.name} at 375°F`});
+      const bakeStart = new Date(r.roastStart.getTime() + r.counterRestMin*60000);
+      evs.push({start:r.day1Start, minutes:r.overnightMin, title:`Cornerstone: Coat ${r.name} in butter mixture, place on parchment-lined pan & refrigerate overnight`});
+      evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Pull ${r.name} pan from the fridge`});
+      evs.push({start:r.roastStart, minutes:r.counterRestMin, title:`Cornerstone: ${r.name} resting on counter (poke-test before baking)`});
+      evs.push({start:bakeStart, minutes:r.bakeMin, title:`Cornerstone: Bake ${r.name} at 350°F`});
     } else if(r.recipeType==='caesar'){
       evs.push({start:r.prepStart, minutes:r.prepMin, title:`Cornerstone: Chop & pan romaine, set out croutons, parmesan & dressing for ${r.name}`});
     } else if(r.recipeType==='buckssauce'){

@@ -246,6 +246,11 @@
   table.qty-table td.cost{text-align:right;font-family:'IBM Plex Mono', monospace;font-weight:600;white-space:nowrap;}
   table.qty-table tr.total td{border-bottom:none;border-top:2px solid var(--char);font-weight:700;padding-top:12px;font-size:15px;}
   .warn-inline{color:var(--warn);font-size:11px;margin-top:2px;}
+  .recipe-btn{margin-left:8px;font-size:11px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ember-dark);font-family:inherit;}
+  .recipe-btn:hover{background:var(--line);}
+  tr.recipe-card-row td{border-bottom:1px dashed var(--line);}
+  tr.recipe-card-row ul{list-style:disc;}
+  tr.recipe-card-row li{padding:2px 0;}
 
   .tl-row{display:grid;grid-template-columns:78px 1fr;gap:14px;padding:9px 0;border-bottom:1px dashed var(--line);}
   .tl-row:last-child{border-bottom:none;}
@@ -661,7 +666,8 @@ const POTLUCK_MULTIPLIER = 0.80;
 const MEATS = [
   {key:'brisket', name:'Texas-Style Beef Brisket', price:30.99, min:6, cookedLbPerPerson:0.20, avgPieceLb:16, cookHrPerLb:22/18, restMin:75, panLb:16, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.50}, // avgPieceLb corrected to the real ~16lb wet weight; cookHrPerLb rate left as-is (still ~1.22hr/lb), so total smoke time scales down proportionally to ~19.6hr instead of 22hr
   {key:'pork',    name:'Pulled Pork',               price:19.99, min:5, cookedLbPerPerson:0.22, avgPieceLb:19, cookHrPerLb:18/18, restMin:60, panLb:18, twoDayPrep:true, prepStyle:'inject', cookedYieldPct:0.80}, // avgPieceLb 18->19 (his real per-bag weight); cookHrPerLb left as the flat 1hr/lb rate, so cook time scales to ~19hr for the corrected piece size. cookedYieldPct 0.55->0.80: real weigh-in from a picnic event — 4 bone-in shoulders, 43 lb purchased -> 34.4375 lb pulled/bone-out (80.09%, rounded to 0.80) — confirmed as his normal injection process, not a one-off, so the app's number now matches reality instead of assuming much more loss than actually happens
-  {key:'chicken', name:'Smoked Chicken Breast',      price:20.99, min:3, cookedLbPerPerson:0.25, cookHrFixed:4.0, restMin:60, panLb:10, twoDayPrep:true, prepStyle:'inject-only', cookedYieldPct:0.78}, // chicken doesn't get dry brined like brisket/pork/tri tip — Day 1 is just making the injection. cookedYieldPct 0.72->0.78: chicken gets injected same as pork, and a real picnic's pork batch (same injection technique) came back at ~80% yield — pork's own number was updated to match (see the pork entry above); chicken kept a bit more modest since there's no real chicken weigh-in yet, just the same-technique inference. cookHrFixed 2.5->4.0: wedding event ran 1.5hr @225°F + 1hr cranked to 350°F to finish on time (2.5hr total) and still overshot the pull point badly (carried 147°F->180°F); estimated a steady 225°F on the big smoker the whole way would run ~4hrs for this load, which also avoids the high-heat carryover overshoot — the small smoker (brisket only) isn't affected by this change
+  {key:'chicken', name:'Smoked Chicken Breast',      price:20.99, min:3, cookedLbPerPerson:0.25, cookHrFixed:3.0, restMin:60, panLb:10, twoDayPrep:true, prepStyle:'inject-only', cookedYieldPct:0.78}, // chicken doesn't get dry brined like brisket/pork/tri tip — Day 1 is just making the injection. cookedYieldPct 0.72->0.78: chicken gets injected same as pork, and a real picnic's pork batch (same injection technique) came back at ~80% yield — pork's own number was updated to match (see the pork entry above); chicken kept a bit more modest since there's no real chicken weigh-in yet, just the same-technique inference. cookHrFixed 4.0->3.0: unlike brisket/pork (one big slab, cook time scales with piece weight), chicken breasts are many separate pieces on the smoker — as long as there's room to lay them out, cook time runs about the same regardless of how many/how much, and the real number is 2.5-3hrs, not weight-dependent; set to the top of that range (TIME_BUFFER's own 21% pad already stacks on top, same as every other meat, so there's no need to pad beyond the stated range here too). Supersedes the earlier 4.0 estimate (extrapolated from one dried-out wedding cook, not a direct measurement) — his stated real number takes precedence
+  // 2.5-3hr applies to ribs the same way — ribs already model cook time as a fixed duration (cookHrFixed on each RIBS entry below, not scaled by rack weight/count), so no change needed there; only chicken's number was off, not the model
   {key:'tritip',  name:'Tri Tip',                    price:28.99, min:2, cookedLbPerPerson:0.23, cookHrFixed:4.0, restMin:60, limited:true, panLb:9, twoDayPrep:true, prepStyle:'inject-tenderize', tenderizeLeadMin:15, searMin:6, cookedYieldPct:0.75} // cookHrFixed 2.5->4.0, matching chicken's bump to a steady-225°F planning estimate instead of a hotter finish. prepStyle 'inject-tenderize' (new, tri tip only): Select-grade tri tip benefits from mechanical tenderizing (Jaccard/blade) right before injecting — researched expert order is dry brine (Day 1, 24hr) -> tenderize -> inject & season (Day 2, same ~1hr window as other meats) -> smoke at steady 225°F to ~115°F internal -> reverse-sear over high heat (searMin, new field: ~1-4 min/side) -> rest -> slice across the grain. tenderizeLeadMin:15 gives the Jaccard pass its own slot just ahead of the existing inject&rub step; searMin:6 inserts a sear window between coming off the smoker and the final rest, pushing smokerStart earlier by that much — see the reverseSear-aware scheduling below
 ];
 // Maps each MEATS key to its raw (as-purchased) cost source in PRICE_BOOK, for Meat
@@ -1087,6 +1093,127 @@ const SBR_SAUCE_RECIPE = {
   costs: { jugsPerBatch: () => priceBookRate('sbrSauceGal') }
 };
 
+/* ---------- Scaled Recipe cards: "multiply it out for me, don't make me do the math" ----------
+   Every recipeItems.push() below already carries each ingredient pre-multiplied by this order's
+   batch count (see e.g. the mac/cornbread/rolls blocks) — this section doesn't recompute anything,
+   it just renders those existing numbers as a real, full ingredient list instead of leaving them
+   buried in the cost math. Measured ingredients round to the nearest 1/4 of their own unit (1/4
+   tsp is as fine as it's worth going); count-type ingredients (eggs, cans, bags) round to the
+   nearest whole one, since you can't practically use a fraction of one of those. */
+const RECIPE_INGREDIENTS = {
+  smashed: [
+    {key:'potatoesLb', kind:'measure', unit:'lb', label:'Potatoes'},
+    {key:'boilSaltTbsp', kind:'measure', unit:'tbsp', label:'Salt (for the boiling water)'},
+    {key:'oilCup', kind:'measure', unit:'cup', label:'Oil'},
+    {key:'garlicPowderTsp', kind:'measure', unit:'tsp', label:'Garlic Powder'},
+    {key:'paprikaTsp', kind:'measure', unit:'tsp', label:'Paprika'},
+    {key:'seasonSaltTsp', kind:'measure', unit:'tsp', label:'Seasoned/Kosher Salt'},
+    {key:'pepperTsp', kind:'measure', unit:'tsp', label:'Black Pepper'},
+    {key:'parmesanCup', kind:'measure', unit:'cup', label:'Grated Parmesan'},
+    {key:'sheetPans', kind:'count', singular:'sheet pan', plural:'sheet pans'}
+  ],
+  beans: [
+    {key:'cans', kind:'count', singular:"can of Bush's Baked Beans (55oz)", plural:"cans of Bush's Baked Beans (55oz)"},
+    {key:'pepperTbsp', kind:'measure', unit:'tbsp', label:'Black Pepper'},
+    {key:'baconOz', kind:'measure', unit:'oz', label:'Real Bacon Bits'}
+  ],
+  coleslaw: [
+    {key:'boxLb', kind:'measure', unit:'lb', label:"Reser's Coleslaw"}
+  ],
+  potatosalad: [
+    {key:'boxLb', kind:'measure', unit:'lb', label:"Reser's Potato Salad"}
+  ],
+  caesar: [
+    {key:'romaineBags', kind:'count', singular:'bag of chopped romaine (32oz)', plural:'bags of chopped romaine (32oz)'},
+    {key:'croutonsOz', kind:'measure', unit:'oz', label:'Seasoned Croutons (served on the side)'},
+    {key:'parmesanOz', kind:'measure', unit:'oz', label:'Shredded Parmesan (served on the side)'},
+    {key:'dressingOz', kind:'measure', unit:'oz', label:'Caesar Dressing (served on the side)'}
+  ],
+  mac: [
+    {key:'macaroniOz', kind:'measure', unit:'oz', label:'Large Macaroni'},
+    {key:'eggs', kind:'count', singular:'egg', plural:'eggs'},
+    {key:'evapMilkOz', kind:'measure', unit:'oz', label:'Evaporated Milk'},
+    {key:'butterCup', kind:'measure', unit:'cup', label:'Butter, melted'},
+    {key:'soupCans', kind:'count', singular:'can of Cream of Cheddar Soup', plural:'cans of Cream of Cheddar Soup'},
+    {key:'seasonedSaltTsp', kind:'measure', unit:'tsp', label:'Seasoned Salt'},
+    {key:'pepperTsp', kind:'measure', unit:'tsp', label:'Black Pepper'},
+    {key:'velveetaOz', kind:'measure', unit:'oz', label:'Velveeta, diced small'},
+    {key:'cheddarCup', kind:'measure', unit:'cup', label:'Shredded Cheddar (Tillamook)'}
+  ],
+  cornbread: [
+    {key:'mixLb', kind:'measure', unit:'lb', label:'Krusteaz Cornbread Mix'},
+    {key:'buttermilkCup', kind:'measure', unit:'cup', label:'Buttermilk'},
+    {key:'eggs', kind:'count', singular:'egg', plural:'eggs'},
+    {key:'butterTbsp', kind:'measure', unit:'tbsp', label:'Butter'},
+    {key:'oilTbsp', kind:'measure', unit:'tbsp', label:'Neutral Oil'},
+    {key:'honeyPowderTbsp', kind:'measure', unit:'tbsp', label:'Honey Powder'},
+    {key:'cornKernelCup', kind:'measure', unit:'cup', label:'Whole Kernel Corn'}
+  ],
+  rolls: [
+    {key:'bagsToBuy', kind:'count', singular:'bag of Rhodes rolls', plural:'bags of Rhodes rolls'},
+    {key:'parchmentSheets', kind:'count', singular:'parchment half-sheet liner', plural:'parchment half-sheet liners'},
+    {key:'parmesanCup', kind:'measure', unit:'cup', label:'Grated Parmesan'},
+    {key:'garlicPowderTbsp', kind:'measure', unit:'tbsp', label:'Garlic Powder'},
+    {key:'butterCup', kind:'measure', unit:'cup', label:'Butter, melted'},
+    {key:'thymeTsp', kind:'measure', unit:'tsp', label:'Dried Thyme'},
+    {key:'rosemaryTsp', kind:'measure', unit:'tsp', label:'Dried Rosemary'}
+  ],
+  buckssauce: [
+    {key:'mustardCup', kind:'measure', unit:'cup', label:'Yellow Mustard'},
+    {key:'ketchupCup', kind:'measure', unit:'cup', label:'Ketchup'},
+    {key:'vinegarTbsp', kind:'measure', unit:'tbsp', label:'White Vinegar'},
+    {key:'saltTbsp', kind:'measure', unit:'tbsp', label:'Salt'},
+    {key:'pepperTbsp', kind:'measure', unit:'tbsp', label:'Black Pepper'},
+    {key:'worcestershireTbsp', kind:'measure', unit:'tbsp', label:'Worcestershire Sauce'}
+  ]
+  // sbrsauce intentionally has no entry here — it's poured straight from the jug, nothing to scale
+};
+
+function fracStr(n){
+  let whole = Math.floor(n + 1e-9);
+  let frac = Math.round((n - whole) * 4) / 4;
+  if(frac >= 1){ whole += 1; frac = 0; } // float rounding edge case (e.g. 2.999999 -> 3)
+  const fracGlyph = {0:'', 0.25:'¼', 0.5:'½', 0.75:'¾'}[frac] || '';
+  if(whole === 0 && fracGlyph) return fracGlyph;
+  if(!fracGlyph) return String(whole);
+  return `${whole} ${fracGlyph}`;
+}
+
+function fmtMeasure(value, unit){
+  if(!(value > 0)) return null;
+  const rounded = Math.round(value*4)/4;
+  const amt = fracStr(rounded);
+  const unitLabel = unit === 'cup' ? (rounded===1 ? 'cup' : 'cups') : unit;
+  return `${amt} ${unitLabel}`;
+}
+
+function fmtCount(value, singular, plural){
+  if(!(value > 0)) return null;
+  const n = Math.max(1, Math.round(value));
+  return `${n} ${n===1 ? singular : (plural || singular+'s')}`;
+}
+
+function buildRecipeCardHtml(ri){
+  const meta = RECIPE_INGREDIENTS[ri.recipeType];
+  if(!meta) return '';
+  const lines = meta.map(m=>{
+    const val = ri[m.key];
+    const text = m.kind==='count' ? fmtCount(val, m.singular, m.plural) : fmtMeasure(val, m.unit);
+    if(!text) return '';
+    return `<li>${text}${m.label ? ' '+m.label : ''}</li>`;
+  }).filter(Boolean).join('');
+  const batchLabel = Number.isInteger(ri.batches) ? ri.batches : parseFloat(ri.batches.toFixed(2));
+  return `<div class="note" style="margin-top:0;">Scaled for this order (~${batchLabel} batch${ri.batches>1?'es':''} of the base recipe) — amounts rounded to the nearest 1/4 unit:</div><ul style="margin:8px 0 0 18px;padding:0;">${lines}</ul>`;
+}
+
+function toggleRecipeCard(btn){
+  const row = btn.closest('tr').nextElementSibling;
+  if(!row || !row.classList.contains('recipe-card-row')) return;
+  const open = row.style.display !== 'none';
+  row.style.display = open ? 'none' : '';
+  btn.textContent = open ? 'Show Recipe' : 'Hide Recipe';
+}
+
 function computeRecipeCost(recipeConst, batches){
   let cost = 0, known = 0, total = 0;
   for(const key in recipeConst.costs){
@@ -1373,7 +1500,7 @@ function doRunCalc(){
     const effectivePieceLb = (actualLb && actualLb>0) ? actualLb : m.avgPieceLb;
     const cookHours = (m.cookHrFixed!==undefined ? m.cookHrFixed : effectivePieceLb*m.cookHrPerLb) * TIME_BUFFER * TIME_BUFFER;
     lineItems.push({name:m.name, amt:`${finalCookedLbs} lb`, cost, warn:null});
-    cookItems.push({name:m.name, cookHours, restMin:Math.round(m.restMin*TIME_BUFFER), category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin: m.tenderizeLeadMin ? Math.round(m.tenderizeLeadMin*TIME_BUFFER) : undefined, searMin: m.searMin ? Math.round(m.searMin*TIME_BUFFER) : undefined, key:m.key, avgPieceLb:m.avgPieceLb, actualLbUsed: (actualLb && actualLb>0) ? actualLb : null});
+    cookItems.push({name:m.name, cookHours, restMin:Math.round(m.restMin*TIME_BUFFER), category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin: m.tenderizeLeadMin ? Math.round(m.tenderizeLeadMin*TIME_BUFFER) : undefined, searMin: m.searMin ? Math.round(m.searMin*TIME_BUFFER) : undefined, key: m.cookHrFixed===undefined ? m.key : undefined, avgPieceLb:m.avgPieceLb, actualLbUsed: (actualLb && actualLb>0) ? actualLb : null});
     meatPans += Math.ceil(buyLbs / m.panLb);
     meatChecked = true;
     meatCapacity += finalCookedLbs / m.cookedLbPerPerson;
@@ -2150,7 +2277,15 @@ function renderResults(plan){
   }
 
   // order table
-  let rows = plan.lineItems.map(li=>`<tr><td>${li.name}${li.warn?`<div class="warn-inline">${li.warn}</div>`:''}</td><td class="amt">${li.amt}</td><td class="cost">${money(li.cost)}</td></tr>`).join('');
+  let rows = plan.lineItems.map(li=>{
+    const ri = plan.recipeItems.find(r=>r.name===li.name && RECIPE_INGREDIENTS[r.recipeType]);
+    const btn = ri ? ` <button type="button" class="recipe-btn" onclick="toggleRecipeCard(this)">Show Recipe</button>` : '';
+    let row = `<tr><td>${li.name}${btn}${li.warn?`<div class="warn-inline">${li.warn}</div>`:''}</td><td class="amt">${li.amt}</td><td class="cost">${money(li.cost)}</td></tr>`;
+    if(ri){
+      row += `<tr class="recipe-card-row" style="display:none;"><td colspan="3">${buildRecipeCardHtml(ri)}</td></tr>`;
+    }
+    return row;
+  }).join('');
   rows += `<tr class="total"><td>Estimated Order Total</td><td></td><td class="cost">${money(plan.orderTotal)}</td></tr>`;
   document.getElementById('qtyTable').innerHTML = rows;
   document.getElementById('orderNumDisplay').textContent = plan.orderNum ? `#${plan.orderNum}` : '';
@@ -2728,7 +2863,7 @@ function matchMeatKeyByText(text){
 function renderActualWeights(plan){
   const ticket = document.getElementById('actualWeightTicket');
   const body = document.getElementById('actualWeightBody');
-  const meatCookItems = plan.cookItems.filter(c=>c.key); // only by-the-pound MEATS carry a key — ribs/turkeys aren't modeled by avgPieceLb
+  const meatCookItems = plan.cookItems.filter(c=>c.key); // only weight-scaled MEATS (cookHrPerLb, e.g. brisket/pork) carry a key — ribs/turkeys aren't modeled by avgPieceLb, and fixed-time MEATS (cookHrFixed, e.g. chicken/tritip — many pieces on the smoker, cook time doesn't scale with weight) are excluded too since an actual-weight override would have no effect on their cook time
   if(!meatCookItems.length){
     ticket.style.display = 'none';
     return;

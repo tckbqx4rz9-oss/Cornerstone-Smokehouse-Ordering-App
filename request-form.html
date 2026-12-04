@@ -232,6 +232,12 @@ const CORNBREAD = {key:'cornbread', name:'Cornbread', price:9.99, servesPerPan:9
 const BREAD = [
   {key:'rolls', name:'Dinner Rolls', packPrice:11.99, packSize:12, perPerson:1.25}
 ];
+// BBQ sauces — sold as a flat per-guest add-on, same as Plates/Utensils below, rather than
+// by the pan or bottle. Kept in sync with index.html's own SAUCES array/pricePerGuest.
+const SAUCES = [
+  {key:'sbrsauce', name:"Sweet Baby Ray's BBQ Sauce", pricePerGuest:1.00},
+  {key:'buckssauce', name:"Buck's Southern Style Tangy BBQ Sauce", pricePerGuest:1.00}
+];
 const MARKUP = 1;
 const SUPPLIES = {key:'platesutensils', name:'Plates, Utensils &amp; Napkins', pricePerGuest:0.22};
 const TABLES = {key:'tableslinens', name:'Tables &amp; Table Linens', pricePerTable:12.00, guestsPerTable:8};
@@ -281,6 +287,8 @@ RIBS.forEach(r=>menuEl.insertAdjacentHTML('beforeend', row(r.key, r.name, `$${r.
 menuEl.insertAdjacentHTML('beforeend', '<div class="group-label">Sides</div>');
 SIDES.forEach(s=>menuEl.insertAdjacentHTML('beforeend', row(s.key, s.name, `$${s.price.toFixed(2)}/pan`, 'pans', 'e.g. 1')));
 menuEl.insertAdjacentHTML('beforeend', row(BAKED_POTATO.key, BAKED_POTATO.name, `$${BAKED_POTATO.packPrice.toFixed(2)} per ${BAKED_POTATO.packSize}`, 'ct', 'e.g. 30'));
+menuEl.insertAdjacentHTML('beforeend', '<div class="group-label">Sauces</div>');
+SAUCES.forEach(s=>menuEl.insertAdjacentHTML('beforeend', row(s.key, s.name, `$${s.pricePerGuest.toFixed(2)}/guest`, 'guests worth', 'e.g. 75')));
 menuEl.insertAdjacentHTML('beforeend', '<div class="group-label">Bread</div>');
 menuEl.insertAdjacentHTML('beforeend', row(CORNBREAD.key, CORNBREAD.name, `$${CORNBREAD.price.toFixed(2)}/pan`, 'pans', 'e.g. 1'));
 BREAD.forEach(b=>menuEl.insertAdjacentHTML('beforeend', row(b.key, b.name, `$${b.packPrice.toFixed(2)}/dozen`, 'dozen', 'e.g. 5')));
@@ -441,6 +449,16 @@ function calculateQuote(){
     total += cost;
     lineItems.push({name:BAKED_POTATO.name, amt:`${finalCount} ct`, cost});
   }
+  SAUCES.forEach(s=>{
+    if(!document.getElementById('chk_'+s.key).checked) return;
+    anyChecked = true;
+    const exact = exactVal(s.key);
+    const count = exact!==null ? Math.max(1, exact) : guests;
+    checkedKeys.push({key:s.key, finalQty: count});
+    const cost = count*s.pricePerGuest*MARKUP;
+    total += cost;
+    lineItems.push({name:s.name, amt:`${count} guests`, cost});
+  });
   if(document.getElementById('chk_cornbread').checked){
     anyChecked = true;
     const exact = exactVal('cornbread');

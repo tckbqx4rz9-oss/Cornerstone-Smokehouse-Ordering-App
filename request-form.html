@@ -223,7 +223,7 @@ const SIDES = [
   {key:'beans',       name:'Baked Beans',                price:37.99, servesPerPan:22},
   {key:'coleslaw',    name:'Creamy Coleslaw',             price:45.99, servesPerPan:22},
   {key:'potatosalad', name:'Potato Salad',                price:45.99, servesPerPan:22},
-  {key:'mac',         name:'Mac &amp; Cheese',            price:44.99, servesPerPan:38}, // baked ~3in thick, more per pan than the cold sides — kept in sync with the planner
+  {key:'mac',         name:'Mac &amp; Cheese',            price:44.99, servesPerPan:12}, // corrected from a theoretical 38 to his real-world "12 to 17 people" per pan — kept in sync with the planner (set to the conservative end of that range on purpose)
   {key:'smashed',     name:'Crispy Smashed Potatoes',     price:44.99, servesPerPan:10},
   {key:'caesar',      name:'Caesar Salad',                price:47.99, servesPerPan:22}
 ];
@@ -344,7 +344,6 @@ function calculateQuote(){
     const auto = [];       // meats left blank — absorb whatever's left of the budget
     checkedMeats.forEach(m=>{
       const exact = exactVal(m.key);
-      checkedKeys.push({key:m.key, exact});
       if(exact !== null) overridden.push({m, lbs: Math.max(exact, m.min)});
       else auto.push(m);
     });
@@ -379,6 +378,13 @@ function calculateQuote(){
 
     checkedMeats.forEach(m=>{
       const finalCookedLbs = Math.round(finalLbs[m.key]*10)/10; // package rounding can leave a fractional lb (e.g. 5 bags of pork = 49.5 lb) — keep displayed lbs and charged lbs the same number
+      // Pass the FINAL post-budget-split, post-package-rounding number through to the planner,
+      // not the raw typed override (if any) — this is the number actually quoted/charged above,
+      // and the planner has no idea about the shared-meat-budget/package-rounding math above, so
+      // without this it would independently recompute a different (usually larger) quantity for
+      // any meat left on auto. Rounded to a whole lb since the planner's own exact-mode field does
+      // that anyway (see enforceWholeNumber()/doRunCalc() in index.html) — matches what it'd show either way.
+      checkedKeys.push({key:m.key, finalQty: Math.round(finalCookedLbs)});
       const cost = finalCookedLbs*m.price*MARKUP;
       total += cost;
       meatLbs += finalCookedLbs;
@@ -394,10 +400,10 @@ function calculateQuote(){
     if(!document.getElementById('chk_'+t.key).checked) return;
     anyChecked = true;
     const exact = exactVal(t.key);
-    checkedKeys.push({key:t.key, exact});
     let birds;
     if(exact!==null){ birds = Math.max(1, exact); }
     else { const rawBirds = (t.cookedLbPerPerson*guests)/(t.avgBirdLb*t.cookedYieldPct); birds = Math.max(1, Math.ceil(rawBirds)); }
+    checkedKeys.push({key:t.key, finalQty: birds}); // final whole-bird count, not the raw override — same reasoning as meats above
     const cost = birds*t.price;
     total += cost;
     meatLbs += birds*t.avgBirdLb*t.cookedYieldPct; // cooked-lb equivalent, so it's comparable to the by-the-pound meats
@@ -407,8 +413,8 @@ function calculateQuote(){
     if(!document.getElementById('chk_'+r.key).checked) return;
     anyChecked = true;
     const exact = exactVal(r.key);
-    checkedKeys.push({key:r.key, exact});
     const racks = exact!==null ? Math.max(1, exact) : Math.max(1, Math.ceil(r.racksPerPerson*guests));
+    checkedKeys.push({key:r.key, finalQty: racks});
     const cost = racks*r.fullPrice;
     total += cost;
     ribRacks += racks;
@@ -418,8 +424,8 @@ function calculateQuote(){
     if(!document.getElementById('chk_'+s.key).checked) return;
     anyChecked = true;
     const exact = exactVal(s.key);
-    checkedKeys.push({key:s.key, exact});
     const pans = exact!==null ? Math.max(1, exact) : Math.max(1, Math.ceil(guests/s.servesPerPan));
+    checkedKeys.push({key:s.key, finalQty: pans});
     const cost = pans*s.price*MARKUP;
     total += cost;
     lineItems.push({name:s.name, amt:`${pans} pan${pans>1?'s':''}`, cost});
@@ -427,18 +433,19 @@ function calculateQuote(){
   if(document.getElementById('chk_bakedpotato').checked){
     anyChecked = true;
     const exact = exactVal('bakedpotato');
-    checkedKeys.push({key:'bakedpotato', exact});
     const potatoCount = exact!==null ? exact : guests*BAKED_POTATO.ratePerPerson;
     const packs = Math.max(1, Math.ceil(potatoCount/BAKED_POTATO.packSize));
+    const finalCount = packs*BAKED_POTATO.packSize;
+    checkedKeys.push({key:'bakedpotato', finalQty: finalCount}); // potato count (index.html's exact mode for this item is a potato count, not a pack count)
     const cost = packs*BAKED_POTATO.packPrice*MARKUP;
     total += cost;
-    lineItems.push({name:BAKED_POTATO.name, amt:`${packs*BAKED_POTATO.packSize} ct`, cost});
+    lineItems.push({name:BAKED_POTATO.name, amt:`${finalCount} ct`, cost});
   }
   if(document.getElementById('chk_cornbread').checked){
     anyChecked = true;
     const exact = exactVal('cornbread');
-    checkedKeys.push({key:'cornbread', exact});
     const pans = exact!==null ? Math.max(1, exact) : Math.max(1, Math.ceil(guests/CORNBREAD.servesPerPan));
+    checkedKeys.push({key:'cornbread', finalQty: pans});
     const cost = pans*CORNBREAD.price*MARKUP;
     total += cost;
     lineItems.push({name:CORNBREAD.name, amt:`${pans} pan${pans>1?'s':''}`, cost});
@@ -447,8 +454,8 @@ function calculateQuote(){
     if(!document.getElementById('chk_'+b.key).checked) return;
     anyChecked = true;
     const exact = exactVal(b.key);
-    checkedKeys.push({key:b.key, exact});
     const packs = exact!==null ? Math.max(1, exact) : Math.max(1, Math.ceil(Math.ceil(guests*b.perPerson)/b.packSize));
+    checkedKeys.push({key:b.key, finalQty: packs});
     const cost = packs*b.packPrice*MARKUP;
     total += cost;
     lineItems.push({name:b.name, amt:`${packs} dozen`, cost});
@@ -456,8 +463,8 @@ function calculateQuote(){
   if(document.getElementById('chk_platesutensils').checked){
     anyChecked = true;
     const exact = exactVal('platesutensils');
-    checkedKeys.push({key:'platesutensils', exact});
     const count = exact!==null ? exact : guests;
+    checkedKeys.push({key:'platesutensils', finalQty: count});
     const cost = count*SUPPLIES.pricePerGuest*MARKUP;
     total += cost;
     lineItems.push({name:SUPPLIES.name, amt:`${count} sets`, cost});
@@ -465,8 +472,8 @@ function calculateQuote(){
   if(document.getElementById('chk_tableslinens').checked){
     anyChecked = true;
     const exact = exactVal('tableslinens');
-    checkedKeys.push({key:'tableslinens', exact});
     const tableCount = exact!==null ? exact : Math.max(1, Math.ceil(guests/TABLES.guestsPerTable));
+    checkedKeys.push({key:'tableslinens', finalQty: tableCount});
     const cost = tableCount*TABLES.pricePerTable*MARKUP;
     total += cost;
     lineItems.push({name:TABLES.name, amt:`${tableCount} tables`, cost});
@@ -558,17 +565,14 @@ function showRequestForm(){
   document.getElementById('requestForm').scrollIntoView({behavior:'smooth'});
 }
 
+// Pass the quote's own FINAL computed quantity for every checked item — not a fresh re-read of
+// the exact-amount boxes — so the planner opens showing exactly what the customer was quoted.
+// Re-deriving "auto" quantities independently in index.html (guest count × its own rate) used to
+// skip the quote's shared-meat-budget split and package-rounding entirely, so anything left on
+// auto could come out totally different once opened in the planner — the bug this fixes.
 function buildItemsParam(){
-  const allKeys = [...MEATS.map(m=>m.key), ...TURKEYS.map(t=>t.key), ...RIBS.map(r=>r.key), ...SIDES.map(s=>s.key), BAKED_POTATO.key, CORNBREAD.key, ...BREAD.map(b=>b.key), SUPPLIES.key, TABLES.key];
-  const parts = [];
-  allKeys.forEach(key=>{
-    const chk = document.getElementById('chk_'+key);
-    if(!chk || !chk.checked) return;
-    const exactField = document.getElementById('exact_'+key);
-    const exactVal = exactField && exactField.value ? exactField.value : '';
-    parts.push(exactVal ? `${key}:${exactVal}` : key);
-  });
-  return parts.join(',');
+  if(!lastQuote || !lastQuote.checkedKeys) return '';
+  return lastQuote.checkedKeys.map(ck=>`${ck.key}:${ck.finalQty}`).join(',');
 }
 
 function buildPlannerLink(name, email, phone){

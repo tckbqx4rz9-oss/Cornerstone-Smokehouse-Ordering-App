@@ -693,7 +693,7 @@ const SIDES = [
   {key:'beans',       name:'Baked Beans',                 price:37.99, servesPerPan:22},
   {key:'coleslaw',    name:'Creamy Coleslaw',              price:45.99, servesPerPan:22},
   {key:'potatosalad', name:'Potato Salad',                 price:45.99, servesPerPan:22},
-  {key:'mac',         name:'Mac &amp; Cheese',             price:44.99, servesPerPan:38}, // baked ~3in deep in the 13x9 pan — more volume than the cold sides poured to a shallower fill; ~5oz portion, revisit if your actual scoop runs bigger/smaller
+  {key:'mac',         name:'Mac &amp; Cheese',             price:44.99, servesPerPan:12}, // corrected from a theoretical 38 (back-of-envelope ~5oz-portion math) to his real-world number: "only serves anywhere from 12 to 17 people" — set to the conservative end of that range on purpose (running short is worse than extra), bump toward 17 if that's proving too generous in practice
   {key:'smashed',     name:'Crispy Smashed Potatoes',       price:44.99, servesPerPan:10},
   {key:'caesar',      name:'Caesar Salad',                  price:47.99, servesPerPan:22}
 ];
@@ -905,7 +905,7 @@ const CAESAR_RECIPE = {
   }
 };
 const MAC_RECIPE = {
-  batchServes: 38, // one pan/batch = one 13x9 pan baked ~3in deep — ~194 fl oz of finished mac & cheese / ~5oz portion ≈ 38 servings
+  batchServes: 12, // corrected from a theoretical 38 to his real-world "12 to 17 people" per pan — see the SIDES.mac servesPerPan comment above
   macaroniOzPerBatch: 16, // large macaroni, 16 oz package
   eggsPerBatch: 3,
   evapMilkOzPerBatch: 12, // canned evaporated milk

@@ -1133,7 +1133,7 @@ const RECIPE_INGREDIENTS = {
   mac: [
     {key:'macaroniOz', kind:'measure', unit:'oz', label:'Large Macaroni'},
     {key:'eggs', kind:'count', singular:'egg', plural:'eggs'},
-    {key:'evapMilkOz', kind:'measure', unit:'oz', label:'Evaporated Milk'},
+    {key:'evapMilkOz', kind:'count', convert:1/12, singular:'can (@12oz) of evaporated milk', plural:'cans (@12oz) of evaporated milk'}, // "@12oz" = 12oz EACH, not a 12oz total — sold/used by the whole can, not weighed out, 1 batch = 1 can exactly
     {key:'butterCup', kind:'measure', unit:'cup', label:'Butter, melted'},
     {key:'soupCans', kind:'count', singular:'can of Cream of Cheddar Soup', plural:'cans of Cream of Cheddar Soup'},
     {key:'seasonedSaltTsp', kind:'measure', unit:'tsp', label:'Seasoned Salt'},

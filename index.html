@@ -1230,12 +1230,51 @@ function fracStr(n){
   return `${whole} ${fracGlyph}`;
 }
 
+// Breaks a measured amount down into whole cups + whole tbsp + a tsp remainder (or whole
+// lb + an oz remainder) instead of rounding the whole thing into one unit — e.g. 17 tbsp of
+// salt becomes "1 cup, 1 tbsp", not "1 cup" (which would quietly drop that last tablespoon)
+// and not "17 tbsp" either. Only the smallest leftover unit (tsp, or oz) ever gets rounded,
+// to the nearest 1/4 of it — every whole cup/tbsp/lb along the way is exact, not rounded.
+const VOLUME_TO_TSP = {tsp:1, tbsp:3, cup:48};
+const WEIGHT_TO_OZ = {oz:1, lb:16};
+
+function decomposeVolume(totalTsp){
+  let cups = Math.floor(totalTsp/48 + 1e-9);
+  let rem = totalTsp - cups*48;
+  let tbsp = Math.floor(rem/3 + 1e-9);
+  rem = rem - tbsp*3;
+  let tsp = Math.round(rem*4)/4;
+  if(tsp >= 3 - 1e-9){ tsp -= 3; tbsp += 1; } // rounding carried the remainder up to a full tbsp
+  if(tbsp >= 16){ tbsp -= 16; cups += 1; }    // (and that in turn carried up to a full cup)
+  return {cups, tbsp, tsp};
+}
+
+function decomposeWeight(totalOz){
+  let lb = Math.floor(totalOz/16 + 1e-9);
+  let oz = Math.round((totalOz - lb*16)*4)/4;
+  if(oz >= 16 - 1e-9){ oz -= 16; lb += 1; } // rounding carried the remainder up to a full lb
+  return {lb, oz};
+}
+
 function fmtMeasure(value, unit){
   if(!(value > 0)) return null;
+  if(VOLUME_TO_TSP[unit]){
+    const {cups, tbsp, tsp} = decomposeVolume(value*VOLUME_TO_TSP[unit]);
+    const parts = [];
+    if(cups > 0) parts.push(`${cups} ${cups===1?'cup':'cups'}`);
+    if(tbsp > 0) parts.push(`${tbsp} tbsp`);
+    if(tsp > 0) parts.push(`${fracStr(tsp)} tsp`);
+    return parts.length ? parts.join(', ') : null;
+  }
+  if(WEIGHT_TO_OZ[unit]){
+    const {lb, oz} = decomposeWeight(value*WEIGHT_TO_OZ[unit]);
+    const parts = [];
+    if(lb > 0) parts.push(`${lb} lb`);
+    if(oz > 0) parts.push(`${fracStr(oz)} oz`);
+    return parts.length ? parts.join(', ') : null;
+  }
   const rounded = Math.round(value*4)/4;
-  const amt = fracStr(rounded);
-  const unitLabel = unit === 'cup' ? (rounded===1 ? 'cup' : 'cups') : unit;
-  return `${amt} ${unitLabel}`;
+  return rounded > 0 ? `${fracStr(rounded)} ${unit}` : null;
 }
 
 function fmtCount(value, singular, plural){

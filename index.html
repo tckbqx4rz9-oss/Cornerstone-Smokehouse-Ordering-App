@@ -1142,7 +1142,7 @@ const RECIPE_INGREDIENTS = {
     {key:'cheddarCup', kind:'measure', unit:'cup', label:'Shredded Cheddar (Tillamook)'}
   ],
   cornbread: [
-    {key:'mixLb', kind:'measure', unit:'lb', label:'Krusteaz Cornbread Mix'},
+    {key:'mixLb', kind:'measure', unit:'cup', convert:3, label:'Krusteaz Cornbread Mix'}, // tracked/purchased by the lb (see PRICE_BOOK/shopping list), but measured into the batter by the cup — 2.5 lb = 7.5 cups, i.e. 3 cups/lb
     {key:'buttermilkCup', kind:'measure', unit:'cup', label:'Buttermilk'},
     {key:'eggs', kind:'count', singular:'egg', plural:'eggs'},
     {key:'butterTbsp', kind:'measure', unit:'tbsp', label:'Butter'},
@@ -1230,30 +1230,40 @@ function fracStr(n){
   return `${whole} ${fracGlyph}`;
 }
 
-// Breaks a measured amount down into whole cups + whole tbsp + a tsp remainder (or whole
-// lb + an oz remainder) instead of rounding the whole thing into one unit — e.g. 17 tbsp of
-// salt becomes "1 cup, 1 tbsp", not "1 cup" (which would quietly drop that last tablespoon)
-// and not "17 tbsp" either. Only the smallest leftover unit (tsp, or oz) ever gets rounded,
-// to the nearest 1/4 of it — every whole cup/tbsp/lb along the way is exact, not rounded.
+// Breaks a measured amount down using real measuring-cup/spoon sizes. Once the leftover
+// after whole cups reaches a quarter cup (4 tbsp) or more, it folds into a fractional cup
+// (nearest 1/4 — "3 cups, 12 tbsp" becomes "3 ¾ cups", "9 tbsp" becomes "½ cup") since that's
+// how a quarter-cup-or-bigger amount actually gets measured in practice. Below that, there's
+// no clean fractional-cup equivalent worth using, so it stays exact as whole tbsp + a tsp
+// remainder (17 tbsp — 1 full cup with 1 tbsp left over — shows as "1 cup, 1 tbsp", not
+// rounded down to just "1 cup"). Same idea for lb/oz: a quarter pound (4 oz) or more leftover
+// folds into a fractional lb; less than that stays exact as whole lb + an oz remainder.
 const VOLUME_TO_TSP = {tsp:1, tbsp:3, cup:48};
 const WEIGHT_TO_OZ = {oz:1, lb:16};
 
 function decomposeVolume(totalTsp){
-  let cups = Math.floor(totalTsp/48 + 1e-9);
-  let rem = totalTsp - cups*48;
-  let tbsp = Math.floor(rem/3 + 1e-9);
-  rem = rem - tbsp*3;
-  let tsp = Math.round(rem*4)/4;
-  if(tsp >= 3 - 1e-9){ tsp -= 3; tbsp += 1; } // rounding carried the remainder up to a full tbsp
-  if(tbsp >= 16){ tbsp -= 16; cups += 1; }    // (and that in turn carried up to a full cup)
-  return {cups, tbsp, tsp};
+  const wholeCups = Math.floor(totalTsp/48 + 1e-9);
+  const remTsp = totalTsp - wholeCups*48; // in [0,48)
+  if(remTsp >= 12 - 1e-9){ // leftover is a quarter cup or more — fold into a fractional cup
+    const cups = Math.round((totalTsp/48)*4)/4;
+    return {cups, tbsp:0, tsp:0};
+  }
+  const tbsp = Math.floor(remTsp/3 + 1e-9);
+  let tsp = Math.round((remTsp - tbsp*3)*4)/4;
+  let tbspFinal = tbsp;
+  if(tsp >= 3 - 1e-9){ tsp -= 3; tbspFinal += 1; } // rounding carried the remainder up to a full tbsp
+  return {cups: wholeCups, tbsp: tbspFinal, tsp};
 }
 
 function decomposeWeight(totalOz){
-  let lb = Math.floor(totalOz/16 + 1e-9);
-  let oz = Math.round((totalOz - lb*16)*4)/4;
-  if(oz >= 16 - 1e-9){ oz -= 16; lb += 1; } // rounding carried the remainder up to a full lb
-  return {lb, oz};
+  const wholeLb = Math.floor(totalOz/16 + 1e-9);
+  const remOz = totalOz - wholeLb*16; // in [0,16)
+  if(remOz >= 4 - 1e-9){ // leftover is a quarter pound or more — fold into a fractional lb
+    const lb = Math.round((totalOz/16)*4)/4;
+    return {lb, oz:0};
+  }
+  const oz = Math.round(remOz*4)/4;
+  return {lb: wholeLb, oz};
 }
 
 function fmtMeasure(value, unit){
@@ -1261,7 +1271,7 @@ function fmtMeasure(value, unit){
   if(VOLUME_TO_TSP[unit]){
     const {cups, tbsp, tsp} = decomposeVolume(value*VOLUME_TO_TSP[unit]);
     const parts = [];
-    if(cups > 0) parts.push(`${cups} ${cups===1?'cup':'cups'}`);
+    if(cups > 0) parts.push(`${fracStr(cups)} ${cups<=1?'cup':'cups'}`);
     if(tbsp > 0) parts.push(`${tbsp} tbsp`);
     if(tsp > 0) parts.push(`${fracStr(tsp)} tsp`);
     return parts.length ? parts.join(', ') : null;
@@ -1269,7 +1279,7 @@ function fmtMeasure(value, unit){
   if(WEIGHT_TO_OZ[unit]){
     const {lb, oz} = decomposeWeight(value*WEIGHT_TO_OZ[unit]);
     const parts = [];
-    if(lb > 0) parts.push(`${lb} lb`);
+    if(lb > 0) parts.push(`${fracStr(lb)} lb`);
     if(oz > 0) parts.push(`${fracStr(oz)} oz`);
     return parts.length ? parts.join(', ') : null;
   }
@@ -1287,7 +1297,8 @@ function buildRecipeCardHtml(ri){
   const meta = RECIPE_INGREDIENTS[ri.recipeType];
   if(!meta) return '';
   const lines = meta.map(m=>{
-    const val = ri[m.key];
+    let val = ri[m.key];
+    if(m.convert) val = val*m.convert; // e.g. cornbread mix is tracked/bought by lb, but measured into the batter by cup
     const text = m.kind==='count' ? fmtCount(val, m.singular, m.plural) : fmtMeasure(val, m.unit);
     if(!text) return '';
     return `<li>${text}${m.label ? ' '+m.label : ''}</li>`;

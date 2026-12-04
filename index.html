@@ -250,6 +250,7 @@
   .recipe-btn:hover{background:var(--line);}
   tr.recipe-card-row td{border-bottom:1px dashed var(--line);}
   tr.recipe-card-row ul{list-style:disc;}
+  tr.recipe-card-row ol{list-style:decimal;}
   tr.recipe-card-row li{padding:2px 0;}
 
   .tl-row{display:grid;grid-template-columns:78px 1fr;gap:14px;padding:9px 0;border-bottom:1px dashed var(--line);}
@@ -1169,6 +1170,56 @@ const RECIPE_INGREDIENTS = {
   // sbrsauce intentionally has no entry here — it's poured straight from the jug, nothing to scale
 };
 
+// Step-by-step method for each recipe, shown under the ingredient list on the recipe card.
+// Pulled from what's actually been worked out and confirmed for each recipe — see each
+// recipeType's own note below for where that came from. Where a recipe has no confirmed
+// method yet (smashed potatoes), the card says so plainly instead of guessing at one.
+const RECIPE_DIRECTIONS = {
+  smashed: null, // no written method on file yet — flagged in the card instead of guessing
+  beans: [
+    'Open the cans and stir the beans together with the black pepper and bacon bits in the pan.',
+    'Heat through before serving.'
+  ],
+  coleslaw: [
+    "Open the box and transfer the coleslaw into the pan.",
+    'Cover with foil and keep chilled until service — no cooking needed.'
+  ],
+  potatosalad: [
+    'Open the box and transfer the potato salad into the pan.',
+    'Cover with foil and keep chilled until service — no cooking needed.'
+  ],
+  caesar: [
+    'Add the chopped romaine to the pan.',
+    "Set the croutons, shredded parmesan, and dressing out on the side, self-serve style — don't mix them in."
+  ],
+  mac: [
+    'Boil the macaroni until al dente, then drain.',
+    'Combine the macaroni, eggs, evaporated milk, melted butter, cream of cheddar soup, seasoned salt, and pepper in the pan.',
+    'Stir in the Velveeta and shredded cheddar.',
+    'Bake until golden and set — about 1 hour for a single pan. Baking multiple pans together takes noticeably longer (4 pans ran about 1.5 hours at a real event), so plan extra time rather than assuming it scales evenly.',
+    'This is a bake-ahead item: bake the day before, refrigerate overnight, then reheat tented at 175°F for about 2 hours before serving.',
+    "If the top browns more than you'd like, try baking uncovered and tenting with foil partway through (~30 min in) instead of covering for the first 45 minutes."
+  ],
+  cornbread: [
+    'Combine the Krusteaz mix, buttermilk, eggs, melted butter, neutral oil, honey powder, and corn kernel.',
+    'Pour the batter about 1-1.25 inches deep into the pan.',
+    'Bake to 190°F internal, not a fixed time — runs about 18-22 min on a cookie sheet, or 22-28 min in a 9x13 pan.'
+  ],
+  rolls: [
+    'Night before bake day: melt the butter with the parmesan, garlic powder, thyme, and rosemary.',
+    'Coat each frozen roll in the butter mixture and arrange on a parchment-lined (or sprayed) pan.',
+    'Cover and refrigerate overnight.',
+    'Bake day: pull the pan from the fridge and let the rolls rest on the counter about 30 minutes while the oven preheats.',
+    'Poke-test before baking — the dough should slowly spring back, not stay dented or spring back instantly.',
+    'Bake at 350°F for about 22 minutes (single pan) to 190°F internal.'
+  ],
+  buckssauce: [
+    'Combine all ingredients and stir together.',
+    'No cooking required.'
+  ]
+  // sbrsauce has no entry — poured straight from the jug
+};
+
 function fracStr(n){
   let whole = Math.floor(n + 1e-9);
   let frac = Math.round((n - whole) * 4) / 4;
@@ -1203,7 +1254,15 @@ function buildRecipeCardHtml(ri){
     return `<li>${text}${m.label ? ' '+m.label : ''}</li>`;
   }).filter(Boolean).join('');
   const batchLabel = Number.isInteger(ri.batches) ? ri.batches : parseFloat(ri.batches.toFixed(2));
-  return `<div class="note" style="margin-top:0;">Scaled for this order (~${batchLabel} batch${ri.batches>1?'es':''} of the base recipe) — amounts rounded to the nearest 1/4 unit:</div><ul style="margin:8px 0 0 18px;padding:0;">${lines}</ul>`;
+  let html = `<div class="note" style="margin-top:0;">Scaled for this order (~${batchLabel} batch${ri.batches>1?'es':''} of the base recipe) — amounts rounded to the nearest 1/4 unit:</div><ul style="margin:8px 0 0 18px;padding:0;">${lines}</ul>`;
+  const directions = RECIPE_DIRECTIONS[ri.recipeType];
+  if(directions === null){
+    html += `<div class="note" style="margin-top:12px;color:var(--warn);">No written method on file for this one yet — tell me your steps and I'll add them here.</div>`;
+  } else if(directions && directions.length){
+    const steps = directions.map(d=>`<li>${d}</li>`).join('');
+    html += `<div style="margin-top:12px;font-weight:600;font-size:13px;">Directions</div><ol style="margin:6px 0 0 18px;padding:0;">${steps}</ol>`;
+  }
+  return html;
 }
 
 function toggleRecipeCard(btn){

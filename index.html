@@ -478,6 +478,18 @@
     </div>
   </div>
 
+  <div style="padding:0 20px;" class="no-print">
+    <div class="field" style="max-width:460px;">
+      <label for="savedOrdersSelect">Reopen A Saved Order</label>
+      <select id="savedOrdersSelect"><option value="">— none saved yet —</option></select>
+      <div class="item-sub">Every built ticket is saved automatically on this device. Reopen one later to enter the actual weight you bought and recalculate its schedule.</div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+      <button type="button" class="secondary" onclick="loadSelectedSavedOrder()">Load Selected Order</button>
+      <button type="button" class="secondary" onclick="startNewOrder()">Start New Order</button>
+    </div>
+  </div>
+
   <div style="padding:0 20px;">
     <div id="formError" style="display:none;background:#F5E3DA;border-left:3px solid var(--warn);color:var(--warn);font-size:13px;padding:10px 12px;margin-top:18px;border-radius:2px;"></div>
     <button class="primary" onclick="runCalc()">Build The Ticket</button>
@@ -584,6 +596,14 @@
         <span class="num">16</span>
       </div>
       <div class="ticket-body" id="meatCostBody"></div>
+    </div>
+
+    <div class="ticket no-print" id="actualWeightTicket" style="display:none;">
+      <div class="ticket-head">
+        <div><h2>Actual Weight &amp; Reschedule</h2><div class="ticket-sub">Internal only — enter what you actually bought to recalculate cook/prep/rest times off the real weight instead of the planning average</div></div>
+        <span class="num">17</span>
+      </div>
+      <div class="ticket-body" id="actualWeightBody"></div>
     </div>
 
     <div class="actions">
@@ -1231,6 +1251,8 @@ function roundUp(n, step){ return Math.ceil(n/step)*step; }
 function money(n){ return '$'+n.toFixed(2); }
 
 let lastPlan = null;
+let currentOrderNum = null; // the order number this session is actively editing — null means the next build mints a fresh one
+let actualWeights = {}; // this order's per-meat actual-purchased-weight overrides (MEATS key -> lb), see Actual Weight & Reschedule
 
 /* ---------- validation helper ---------- */
 function showFormError(msg){
@@ -1343,9 +1365,15 @@ function doRunCalc(){
     const buyLbs = Math.ceil(finalCookedLbs / m.cookedYieldPct); // raw purchase weight, shopping-list only
     const cost = finalCookedLbs*m.price*MARKUP;
     orderTotal += cost;
-    const cookHours = (m.cookHrFixed!==undefined ? m.cookHrFixed : m.avgPieceLb*m.cookHrPerLb) * TIME_BUFFER * TIME_BUFFER;
+    // actualWeights[m.key] is a per-order override — the real weight of the piece(s) you actually
+    // bought for THIS order, entered by hand or imported from a Claude-read receipt (see Actual
+    // Weight & Reschedule below) — falling back to the planning average (avgPieceLb) whenever it
+    // isn't set, so cook/rest/prep times reflect what was actually bought, not the fixed estimate.
+    const actualLb = actualWeights[m.key];
+    const effectivePieceLb = (actualLb && actualLb>0) ? actualLb : m.avgPieceLb;
+    const cookHours = (m.cookHrFixed!==undefined ? m.cookHrFixed : effectivePieceLb*m.cookHrPerLb) * TIME_BUFFER * TIME_BUFFER;
     lineItems.push({name:m.name, amt:`${finalCookedLbs} lb`, cost, warn:null});
-    cookItems.push({name:m.name, cookHours, restMin:Math.round(m.restMin*TIME_BUFFER), category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin: m.tenderizeLeadMin ? Math.round(m.tenderizeLeadMin*TIME_BUFFER) : undefined, searMin: m.searMin ? Math.round(m.searMin*TIME_BUFFER) : undefined});
+    cookItems.push({name:m.name, cookHours, restMin:Math.round(m.restMin*TIME_BUFFER), category:'Smoked Meats', twoDayPrep:m.twoDayPrep, prepStyle:m.prepStyle, buyLbs, tenderizeLeadMin: m.tenderizeLeadMin ? Math.round(m.tenderizeLeadMin*TIME_BUFFER) : undefined, searMin: m.searMin ? Math.round(m.searMin*TIME_BUFFER) : undefined, key:m.key, avgPieceLb:m.avgPieceLb, actualLbUsed: (actualLb && actualLb>0) ? actualLb : null});
     meatPans += Math.ceil(buyLbs / m.panLb);
     meatChecked = true;
     meatCapacity += finalCookedLbs / m.cookedLbPerPerson;
@@ -1361,7 +1389,9 @@ function doRunCalc(){
       name: m.name, buyLbs, finalCookedLbs,
       sellCost: cost,
       rawCost: rawCostKnown ? buyLbs*rawRate : 0,
-      rawCostKnown
+      rawCostKnown,
+      key: m.key,
+      actualLbUsed: (actualLb && actualLb>0) ? actualLb : null
     });
   });
 
@@ -1980,7 +2010,13 @@ function doRunCalc(){
     };
   }
 
-  lastPlan = {guests, children, adults, potluckMode, eventType:eventTypeVal, eventTypeMultiplier, serveDT, plateBuffer, setupBuffer, jobsiteAddress, serviceMethod, deliveryFeeApplied:false, lineItems, cookItems, recipeItems, meatCostItems, trackItems, shopLines, orderTotal, meatPans, sidePans, travel:null, categoryWarnings, invoiceNum:null, orderNum:nextOrderNumber(), rubInfo, turkeySeasoningInfo, meatInjectionInfo, turkeyOilInfo, woodChipsInfo};
+  lastPlan = {guests, children, adults, potluckMode, eventType:eventTypeVal, eventTypeMultiplier, serveDT, plateBuffer, setupBuffer, jobsiteAddress, serviceMethod, deliveryFeeApplied:false, lineItems, cookItems, recipeItems, meatCostItems, trackItems, shopLines, orderTotal, meatPans, sidePans, travel:null, categoryWarnings, invoiceNum:null, orderNum: currentOrderNum || nextOrderNumber(), rubInfo, turkeySeasoningInfo, meatInjectionInfo, turkeyOilInfo, woodChipsInfo};
+  // Reusing the same order number on every rebuild (instead of minting a new one each click) is
+  // what lets a saved order be reopened later, have its actual weight entered, and recalculated —
+  // see loadOrderSnapshot()/saveOrderSnapshot() below. startNewOrder() clears currentOrderNum to
+  // deliberately start a fresh one.
+  currentOrderNum = lastPlan.orderNum;
+  saveOrderSnapshot();
   renderResults(lastPlan);
   document.getElementById('results').style.display='block';
   document.getElementById('results').scrollIntoView({behavior:'smooth'});
@@ -2042,7 +2078,8 @@ function renderTimeline(plan){
       cookEvents.push({t:c.smokerStart, label:`${c.name} goes on smoker (${c.smokeHours.toFixed(1)} hr)`});
       cookEvents.push({t:fryStart, label:`Move ${c.name} to fryer to finish (${c.fryMinutes} min)`});
     } else {
-      cookEvents.push({t:c.smokerStart, label:`${c.name} goes on smoker (${(c.cookHours).toFixed(1)} hr cook)`});
+      const actualNote = c.actualLbUsed ? ` — actual weight ${c.actualLbUsed} lb` : '';
+      cookEvents.push({t:c.smokerStart, label:`${c.name} goes on smoker (${(c.cookHours).toFixed(1)} hr cook)${actualNote}`});
     }
     if(c.searStart){
       // tri tip only: pull off the smoker at the internal-temp pull point and reverse-sear over
@@ -2123,12 +2160,13 @@ function renderResults(plan){
   renderInvoice(plan);
   renderFoodCost(plan);
   renderMeatCost(plan);
+  renderActualWeights(plan);
 
   // shopping / prep list
   let sh = '';
   if(plan.cookItems.length){
     sh += `<div class="shop-cat">Meats &amp; Ribs (from Cornerstone order)</div><ul class="shop-list">`;
-    sh += plan.cookItems.map(c=>`<li><span>${c.name}${c.buyLbs?` — buy ${c.buyLbs} lb`:''}</span><span>Prep by ${fmtDay(c.twoDayPrep ? c.day1Start : c.prepStart)}</span></li>`).join('');
+    sh += plan.cookItems.map(c=>`<li><span>${c.name}${c.buyLbs?` — buy ${c.buyLbs} lb`:''}${c.actualLbUsed?` <span style="color:var(--ember-dark);">(schedule uses actual ${c.actualLbUsed} lb)</span>`:''}</span><span>Prep by ${fmtDay(c.twoDayPrep ? c.day1Start : c.prepStart)}</span></li>`).join('');
     sh += `</ul>`;
   }
   const foodShopLines = plan.shopLines.filter(s=>s.cat!=='Supplies');
@@ -2391,7 +2429,7 @@ function renderMeatCost(plan){
     const margin = r.sellCost - r.rawCost;
     const marginPct = r.sellCost>0 ? (margin/r.sellCost*100) : 0;
     html += `<tr>
-      <td>${r.name}<div class="item-sub">${r.buyLbs} lb purchased for ${r.finalCookedLbs} lb cooked/served</div></td>
+      <td>${r.name}<div class="item-sub">${r.buyLbs} lb purchased for ${r.finalCookedLbs} lb cooked/served${r.actualLbUsed?` — schedule uses actual ${r.actualLbUsed} lb`:''}</div></td>
       <td class="amt">${money(r.sellCost)}</td>
       <td class="amt">${money(r.rawCost)}</td>
       <td class="amt" style="color:${margin>=0?'var(--good)':'var(--warn)'};">${money(margin)} (${marginPct.toFixed(0)}%)</td>
@@ -2552,6 +2590,214 @@ function nextOrderNumber(){
   return formatOrderNumber(orderCounter);
 }
 
+/* ---------- saved orders: snapshot every built ticket's inputs so it can be reopened later,
+   edited with the actual weight you bought, and recalculated (see Actual Weight & Reschedule) ---------- */
+
+// Every order-builder input (anything NOT inside #results — that's computed output, not
+// input — and NOT inside the Receipt Scanner ticket, which is a separate internal tool) gets
+// captured generically by id, so this doesn't need updating every time a menu row is added.
+function getOrderInputElements(){
+  return Array.from(document.querySelectorAll('input, select, textarea')).filter(el=>{
+    if(!el.id || el.id==='savedOrdersSelect') return false;
+    if(el.closest('#results')) return false;
+    if(el.closest('#receiptScannerTicket')) return false;
+    return true;
+  });
+}
+function serializeOrderInputs(){
+  const out = {};
+  getOrderInputElements().forEach(el=>{
+    out[el.id] = (el.type==='checkbox'||el.type==='radio') ? el.checked : el.value;
+  });
+  return out;
+}
+function restoreOrderInputs(domValues){
+  if(!domValues) return;
+  getOrderInputElements().forEach(el=>{
+    if(!(el.id in domValues)) return;
+    if(el.type==='checkbox'||el.type==='radio') el.checked = !!domValues[el.id];
+    else el.value = domValues[el.id];
+  });
+}
+
+function orderSnapshotKey(orderNum){ return `order-snapshot-${orderNum}`; }
+function orderIndexKey(){ return 'order-index'; }
+function loadOrderIndex(){
+  try { return JSON.parse(localStorage.getItem(orderIndexKey())||'[]'); } catch(err){ return []; }
+}
+
+// Called automatically at the end of every build — so an order is saved the moment it first
+// exists, not just when you come back to change something. Re-saving an already-saved order
+// (orderNum unchanged) just overwrites its entry in place, carrying forward actualWeights.
+function saveOrderSnapshot(){
+  if(!currentOrderNum || !lastPlan) return;
+  const eventNameEl = document.getElementById('eventName');
+  const eventDateEl = document.getElementById('eventDate');
+  const snapshot = {
+    orderNum: currentOrderNum,
+    savedAt: new Date().toISOString(),
+    eventName: eventNameEl ? eventNameEl.value.trim() : '',
+    serveDateDisplay: eventDateEl ? eventDateEl.value : '',
+    domValues: serializeOrderInputs(),
+    itemModes: Object.assign({}, itemModes),
+    serviceMethod,
+    actualWeights: Object.assign({}, actualWeights)
+  };
+  try {
+    localStorage.setItem(orderSnapshotKey(currentOrderNum), JSON.stringify(snapshot));
+    const idx = loadOrderIndex();
+    const i = idx.findIndex(o=>o.orderNum===currentOrderNum);
+    const entry = {orderNum: currentOrderNum, eventName: snapshot.eventName, serveDate: snapshot.serveDateDisplay, savedAt: snapshot.savedAt};
+    if(i>=0) idx[i] = entry; else idx.push(entry);
+    localStorage.setItem(orderIndexKey(), JSON.stringify(idx));
+  } catch(err){ console.error('Could not save order snapshot:', err); }
+  renderSavedOrdersList();
+}
+
+function renderSavedOrdersList(){
+  const select = document.getElementById('savedOrdersSelect');
+  if(!select) return;
+  const idx = loadOrderIndex().slice().sort((a,b)=>(b.savedAt||'').localeCompare(a.savedAt||''));
+  const current = select.value;
+  select.innerHTML = '<option value="">— none saved yet —</option>' + idx.map(o=>{
+    const label = `${o.orderNum}${o.eventName?` — ${o.eventName}`:''}${o.serveDate?` (${o.serveDate})`:''}`;
+    return `<option value="${o.orderNum}">${label}</option>`;
+  }).join('');
+  if(idx.some(o=>o.orderNum===current)) select.value = current;
+}
+
+function loadSelectedSavedOrder(){
+  const select = document.getElementById('savedOrdersSelect');
+  const orderNum = select ? select.value : '';
+  if(!orderNum){ showFormError('Pick a saved order from the list first.'); return; }
+  loadOrderSnapshot(orderNum);
+}
+
+function loadOrderSnapshot(orderNum){
+  let snapshot;
+  try { snapshot = JSON.parse(localStorage.getItem(orderSnapshotKey(orderNum))); } catch(err){ snapshot = null; }
+  if(!snapshot){ showFormError('Could not find a saved order with that number.'); return; }
+  restoreOrderInputs(snapshot.domValues);
+  // itemModes/serviceMethod live in plain JS variables, not an input's value/checked, and
+  // setMode() clears its input as a side effect — so re-apply each item's rate value after
+  // setMode(), not before, or it'll be wiped right back out.
+  Object.keys(ITEM_UI).forEach(key=>{
+    const savedMode = (snapshot.itemModes && snapshot.itemModes[key]) || 'guests';
+    setMode(key, savedMode);
+    const rateVal = snapshot.domValues ? snapshot.domValues['rate_'+key] : undefined;
+    if(rateVal!==undefined){
+      const input = document.getElementById('rate_'+key);
+      if(input) input.value = rateVal;
+    }
+  });
+  setServiceMethod(snapshot.serviceMethod || 'pickup');
+  toggleOwnSides();
+  currentOrderNum = orderNum;
+  actualWeights = Object.assign({}, snapshot.actualWeights||{});
+  doRunCalc();
+}
+
+function startNewOrder(){
+  currentOrderNum = null;
+  actualWeights = {};
+  location.reload();
+}
+
+/* ---------- actual weight & reschedule: override the planning-average piece weight with what
+   you really bought, for a specific saved order, and recompute its cook/prep/rest schedule ---------- */
+
+function matchMeatKeyByText(text){
+  const norm = (text||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  if(!norm) return null;
+  let best = null, bestScore = 0;
+  MEATS.forEach(m=>{
+    const mname = m.name.toLowerCase();
+    let score = 0;
+    if(norm===mname) score = 1000;
+    else if(norm.includes(mname) || mname.includes(norm)) score = 100;
+    else {
+      const normWords = norm.split(' ');
+      const nameWords = mname.split(' ').filter(w=>w.length>2); // skip short connector words like "of"
+      score = nameWords.filter(w=>normWords.includes(w)).length;
+    }
+    if(score>bestScore){ bestScore = score; best = m.key; }
+  });
+  return bestScore>0 ? best : null;
+}
+
+function renderActualWeights(plan){
+  const ticket = document.getElementById('actualWeightTicket');
+  const body = document.getElementById('actualWeightBody');
+  const meatCookItems = plan.cookItems.filter(c=>c.key); // only by-the-pound MEATS carry a key — ribs/turkeys aren't modeled by avgPieceLb
+  if(!meatCookItems.length){
+    ticket.style.display = 'none';
+    return;
+  }
+  ticket.style.display = '';
+  let html = `<div class="note" style="margin-top:0;">Enter what you actually bought for each item below, then click Recalculate — this rebuilds the cook/rest/prep schedule (and the calendar export) off the real weight instead of the planning average. Leave a field blank to keep using the average.</div>`;
+  html += `<table class="qty-table"><thead><tr><th>Item</th><th>Planning Avg</th><th>Actual Weight (lb)</th></tr></thead><tbody>`;
+  meatCookItems.forEach(c=>{
+    const current = actualWeights[c.key];
+    html += `<tr>
+      <td>${c.name}</td>
+      <td class="amt">${c.avgPieceLb} lb</td>
+      <td class="amt"><input type="number" step="0.1" min="0" style="width:90px;text-align:right;" id="actualwt_${c.key}" value="${current!==undefined && current!==null ? current : ''}" placeholder="${c.avgPieceLb}"></td>
+    </tr>`;
+  });
+  html += `</tbody></table>`;
+  html += `<div class="group-label" style="margin-top:20px;">Import From Claude</div>`;
+  html += `<div class="group-note">Send the receipt photo to Claude in a chat and ask for the actual-weight JSON, then paste what it gives back below — no OCR involved.</div>`;
+  html += `<textarea id="weightJsonInput" rows="4" style="width:100%;font-family:'IBM Plex Mono',monospace;font-size:12px;" placeholder='{"weights":[{"itemText":"Beef Brisket","weightLb":12.84}]}'></textarea>`;
+  html += `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+    <button type="button" class="secondary" onclick="importWeightJson()">Parse &amp; Fill Fields Above</button>
+    <button type="button" class="primary" onclick="applyActualWeights()">Recalculate Schedule</button>
+  </div>`;
+  html += `<div id="weightImportMsg" class="note" style="display:none;margin-top:10px;"></div>`;
+  body.innerHTML = html;
+}
+
+function importWeightJson(){
+  const raw = document.getElementById('weightJsonInput').value.trim();
+  const msg = document.getElementById('weightImportMsg');
+  msg.style.display = '';
+  if(!raw){ msg.textContent = 'Paste the JSON Claude gave you first.'; return; }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch(err){ msg.textContent = "That didn't parse as JSON — check for a missing bracket or comma."; return; }
+  const items = parsed.weights || parsed.items || [];
+  if(!Array.isArray(items) || !items.length){ msg.textContent = 'No weight entries found in that JSON.'; return; }
+  let filled = 0;
+  const unmatched = [];
+  items.forEach(it=>{
+    const key = matchMeatKeyByText(it.itemText || it.name || '');
+    const weight = parseFloat(it.weightLb ?? it.weight ?? it.lb);
+    if(key && weight && weight>0){
+      const input = document.getElementById('actualwt_'+key);
+      if(input){ input.value = weight; filled++; }
+      else unmatched.push(it.itemText || it.name || '(unnamed)'); // matched a meat key, but it's not checked on this order
+    } else {
+      unmatched.push(it.itemText || it.name || JSON.stringify(it));
+    }
+  });
+  msg.textContent = `Filled ${filled} field${filled===1?'':'s'} in.` + (unmatched.length ? ` Couldn't match: ${unmatched.join(', ')} — enter those by hand.` : ' Review the numbers above, then click Recalculate.');
+}
+
+function applyActualWeights(){
+  const meatCookItems = (lastPlan ? lastPlan.cookItems : []).filter(c=>c.key);
+  meatCookItems.forEach(c=>{
+    const input = document.getElementById('actualwt_'+c.key);
+    if(!input) return;
+    const v = parseFloat(input.value);
+    if(v && v>0) actualWeights[c.key] = v;
+    else delete actualWeights[c.key];
+  });
+  doRunCalc();
+  const msg = document.getElementById('weightImportMsg');
+  if(msg){
+    msg.style.display = '';
+    msg.textContent = 'Schedule recalculated off actual weight and saved. Re-download the calendar to update your phone — matching events update in place instead of duplicating.';
+  }
+}
+
 function formatInvoiceNumber(n){
   return `${INVOICE_PREFIX}-${String(n).padStart(7,'0')}`;
 }
@@ -2602,6 +2848,7 @@ function printInvoice(){
 loadHistory();
 loadInvoiceCounter();
 loadOrderCounter();
+renderSavedOrdersList();
 
 function applyPrefillParams(params){
   if(params.has('en')) document.getElementById('eventName').value = params.get('en');
@@ -2709,6 +2956,14 @@ function icsDate(d){
   const pad = n=>String(n).padStart(2,'0');
   return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
 }
+// Deterministic short hash (djb2-ish), used to build a stable calendar UID. Needs to be stable
+// across re-exports of the "same" event so Apple Calendar recognizes a re-import as an update to
+// an existing event instead of creating a duplicate — see UID comment below in downloadICS().
+function stableId(s){
+  let h = 0;
+  for(let i=0;i<s.length;i++){ h = (Math.imul(31,h) + s.charCodeAt(i))|0; }
+  return (h>>>0).toString(36);
+}
 function downloadICS(){
   if(!lastPlan) return;
   const plan = lastPlan;
@@ -2728,7 +2983,7 @@ function downloadICS(){
     if(needsBrine && needsInjection) day1Label += ', dry brine, and make injections';
     else if(needsBrine) day1Label += ' and dry brine';
     else if(needsInjection) day1Label += ' and make injections';
-    evs.push({start:earliestDay1, minutes:180, title:day1Label});
+    evs.push({start:earliestDay1, minutes:180, title:day1Label, uidKey:'day1-shopping'}); // fixed key: day1Label's wording can change (brine/inject combo) between rebuilds of the same order, but it's still the same one shopping-day event
   }
   plan.cookItems.filter(c=>c.thawBrineDays).forEach(c=>{
     evs.push({start:c.day1Start, minutes:60, title:`Cornerstone: Pull ${c.name} from the freezer — begin thaw & brine (${c.thawBrineDays} days)`});
@@ -2805,7 +3060,17 @@ function downloadICS(){
   evs.forEach((e,i)=>{
     const end = new Date(e.start.getTime()+e.minutes*60000);
     ics += 'BEGIN:VEVENT\r\n';
-    ics += `UID:cornerstone-${Date.now()}-${i}@cornerstonesmokehouse.com\r\n`;
+    // UID is deterministic — built from this order's number plus a hash of the event's own
+    // identity (title text, or an explicit uidKey where the title's wording can vary between
+    // rebuilds) — NOT a timestamp. Re-downloading this order's calendar later (e.g. after entering
+    // the actual weight bought and recalculating) produces the same UIDs for unchanged events, so
+    // re-importing into the same calendar on your phone updates those events in place instead of
+    // creating duplicates. Apple Calendar does this matching on its own when you tap "Add" on a
+    // re-imported file — it's the standard signal for "this is an update," though it's Apple's
+    // behavior, not something this export can force. One real limit: an item you remove entirely
+    // between builds won't have its old calendar event deleted automatically — that one needs to
+    // be removed by hand on the phone.
+    ics += `UID:cornerstone-${plan.orderNum||'draft'}-${stableId(e.uidKey||e.title)}@cornerstonesmokehouse.com\r\n`;
     ics += `DTSTAMP:${icsDate(new Date())}\r\n`;
     ics += `DTSTART:${icsDate(e.start)}\r\n`;
     ics += `DTEND:${icsDate(end)}\r\n`;

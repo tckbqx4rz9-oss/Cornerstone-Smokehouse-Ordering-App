@@ -769,7 +769,7 @@ const PRICE_BOOK = {
   paprika:          { label:"Paprika", price:4.99, size:1.75, unit:'oz', ozPerCup:3.9 }, // density estimate, matches the cayenne density below — verify against your own measured tsp weight if precision matters
   pepperCoarse:     { label:"Black Pepper, Coarse Ground (Monarch)", price:85.09, size:85, unit:'oz', ozPerCup:3.984 },
   parmesan:         { label:"Grated Parmesan (for Dinner Rolls)", price:5.79, size:8, unit:'oz', ozPerCup:3 }, // verify against your actual container
-  parmesanShredded: { label:"Shredded Parmesan (for Caesar Salad)", price:1.98, size:6, unit:'oz' }, // separate product/price from the Grated Parmesan used in Dinner Rolls above
+  parmesanShredded: { label:"Shredded Parmesan (for Caesar Salad &amp; Smashed Potatoes)", price:1.98, size:6, unit:'oz', ozPerCup:3 }, // separate product/price from the Grated Parmesan used in Dinner Rolls above. ozPerCup is a placeholder (borrowed from the grated density) for Smashed Potatoes' cup-based measurement — verify against your actual container
   romaineBag:       { label:"Chopped Romaine Lettuce (32oz bag)", price:4.98, size:1, unit:'bag' },
   seasonedCroutons: { label:"Seasoned Croutons (40oz bag)", price:9.69, size:40, unit:'oz' },
   caesarDressing:   { label:"Caesar Salad Dressing (16oz bottle)", price:2.32, size:16, unit:'oz' },
@@ -789,6 +789,7 @@ const PRICE_BOOK = {
   cornbreadMix:     { label:"Krusteaz Professional Southern Style Cornbread Mix", price:10.19, size:5, unit:'lb' },
   buttermilk:       { label:"Kroger Cultured 1.5% Reduced Fat Buttermilk (quart)", price:2.69, size:4, unit:'cup' }, // 32floz qt = 4 cups; cheaper per-oz than the $1.59/16floz pint
   honeyPowder:      { label:"Unpretentious Honey Powder", price:24.49, size:44.8, unit:'oz', ozPerCup:6.768 }, // 2.8lb jar via Amazon/Axio Supply; density from the generic honey-powder label serving of 1 tsp=4g since this SKU doesn't list its own — verify against your jar if precision matters
+  honeyLiquid:      { label:"Liquid Honey (for Cornbread Glaze)", price:4.98, size:12, unit:'oz', ozPerCup:12 }, // PLACEHOLDER PRICE — confirm real brand/size/cost with your supplier and update this number; a different product from the Honey Powder above, used only for the glaze; ozPerCup uses the standard honey density (12oz = 1 cup)
   cornKernel:       { label:"Great Value Whole Kernel Corn", price:0.62, size:15, unit:'floz' }, // 15oz can, $7.48/12-pack ($0.62/can) — regular can was out of stock when priced, flagged pending a real receipt scan like the other placeholder prices
   rollsBag:         { label:"Rhodes Bake-N-Serv Texas Rolls (48oz bag / 24 rolls)", price:5.12, size:1, unit:'bag' },
   parchmentPaper:   { label:"Great Value Non-Stick Parchment Paper (50 sq ft roll)", price:3.16, size:26, unit:'sheet' }, // 15"x40' roll cut into ~26 half-sheet (18"x13") pan liners — my own yield estimate, not printed on the package
@@ -860,7 +861,7 @@ const SMASHED_RECIPE = {
     paprikaTsp: () => priceBookRate('paprika','tsp'),
     seasonSaltTsp: () => priceBookRate('tableSalt','tsp'), // plain kosher salt per the shopping list label ("Kosher salt (for seasoning)"), not a seasoning blend
     pepperTsp: () => priceBookRate('pepperCoarse','tsp'),
-    parmesanCup: () => priceBookRate('parmesan','cup')
+    parmesanCup: () => priceBookRate('parmesanShredded','cup') // shredded, not the grated used for Dinner Rolls
   }
 };
 const BEANS_RECIPE = {
@@ -947,6 +948,8 @@ const CORNBREAD_RECIPE = {
   oilTbspPerBatch: 3,
   honeyPowderTbspPerBatch: 3,
   cornKernelCupPerBatch: 0.75, // switched back from cream-style corn to whole kernel corn (same 0.75 cup measurement)
+  glazeButterTbspPerBatch: 2, // honey-butter glaze, brushed on 3/4 of the way through the bake
+  glazeHoneyTbspPerBatch: 5, // real liquid honey — not the Honey Powder used in the batter above
   prepMin: 10, // whisk wet, stir in dry, fold in corn, pour
   cookMin: 25, // bake to 190°F internal — cookie sheet runs ~18-22 min, 9x13 runs ~22-28 min
   bakeAhead: true, // baked the day before, reheated on serve day (oven can't run two things at once)
@@ -958,7 +961,9 @@ const CORNBREAD_RECIPE = {
     butterTbspPerBatch: () => priceBookRate('butter','tbsp'),
     oilTbspPerBatch: () => priceBookRate('neutralOil','tbsp'),
     honeyPowderTbspPerBatch: () => priceBookRate('honeyPowder','tbsp'),
-    cornKernelCupPerBatch: () => priceBookRate('cornKernel','cup')
+    cornKernelCupPerBatch: () => priceBookRate('cornKernel','cup'),
+    glazeButterTbspPerBatch: () => priceBookRate('butter','tbsp'),
+    glazeHoneyTbspPerBatch: () => priceBookRate('honeyLiquid','tbsp')
   }
 };
 const ROLLS_RECIPE = {
@@ -1110,7 +1115,7 @@ const RECIPE_INGREDIENTS = {
     {key:'paprikaTsp', kind:'measure', unit:'tsp', label:'Paprika'},
     {key:'seasonSaltTsp', kind:'measure', unit:'tsp', label:'Seasoned/Kosher Salt'},
     {key:'pepperTsp', kind:'measure', unit:'tsp', label:'Black Pepper'},
-    {key:'parmesanCup', kind:'measure', unit:'cup', label:'Grated Parmesan'},
+    {key:'parmesanCup', kind:'measure', unit:'cup', label:'Shredded Parmesan'},
     {key:'sheetPans', kind:'count', singular:'sheet pan', plural:'sheet pans'}
   ],
   beans: [
@@ -1148,7 +1153,9 @@ const RECIPE_INGREDIENTS = {
     {key:'butterTbsp', kind:'measure', unit:'tbsp', label:'Butter'},
     {key:'oilTbsp', kind:'measure', unit:'tbsp', label:'Neutral Oil'},
     {key:'honeyPowderTbsp', kind:'measure', unit:'tbsp', label:'Honey Powder'},
-    {key:'cornKernelCup', kind:'measure', unit:'cup', label:'Whole Kernel Corn'}
+    {key:'cornKernelCup', kind:'measure', unit:'cup', label:'Whole Kernel Corn'},
+    {key:'glazeButterTbsp', kind:'measure', unit:'tbsp', label:'Butter (for honey-butter glaze)'},
+    {key:'glazeHoneyTbsp', kind:'measure', unit:'tbsp', label:'Liquid Honey (for honey-butter glaze)'}
   ],
   rolls: [
     {key:'bagsToBuy', kind:'count', singular:'bag of Rhodes rolls', plural:'bags of Rhodes rolls'},
@@ -1181,7 +1188,7 @@ const RECIPE_DIRECTIONS = {
     'Smash each potato flat.',
     'Drizzle with the olive oil, then season with the garlic powder, paprika, the second kosher-salt measurement, and pepper.',
     'Roast at 400°F until crispy and golden, about 45 minutes.',
-    "Top with the grated parmesan and return to the oven just long enough for it to melt/crisp without burning."
+    "Top with the shredded parmesan and return to the oven just long enough for it to melt/crisp without burning."
   ],
   beans: [
     'Open the cans and stir the beans together with the black pepper and bacon bits in the pan.',
@@ -1210,7 +1217,8 @@ const RECIPE_DIRECTIONS = {
   cornbread: [
     'Combine the Krusteaz mix, buttermilk, eggs, melted butter, neutral oil, honey powder, and corn kernel.',
     'Pour the batter about 1-1.25 inches deep into the pan.',
-    'Bake to 190°F internal, not a fixed time — runs about 18-22 min on a cookie sheet, or 22-28 min in a 9x13 pan.'
+    'Bake to 190°F internal, not a fixed time — runs about 18-22 min on a cookie sheet, or 22-28 min in a 9x13 pan.',
+    "Melt the glaze butter and honey together. About 3/4 of the way through the bake, pull the pan and brush/pour the honey-butter glaze heavily over the top, then return it to the oven to finish baking to 190°F internal."
   ],
   rolls: [
     'Night before bake day: melt the butter with the parmesan, garlic powder, thyme, and rosemary.',
@@ -1871,6 +1879,8 @@ function doRunCalc(){
       oilTbsp: cbR.oilTbspPerBatch*cbBatches,
       honeyPowderTbsp: cbR.honeyPowderTbspPerBatch*cbBatches,
       cornKernelCup: cbR.cornKernelCupPerBatch*cbBatches,
+      glazeButterTbsp: cbR.glazeButterTbspPerBatch*cbBatches,
+      glazeHoneyTbsp: cbR.glazeHoneyTbspPerBatch*cbBatches,
       prepMin: cbR.prepMin, cookMin: cbR.cookMin,
       bakeAhead: cbR.bakeAhead, reheatMin: cbR.reheatMin
     });
@@ -2459,6 +2469,8 @@ function renderResults(plan){
         sh += `<li><span>Neutral oil</span><span>${r.oilTbsp.toFixed(2)} tbsp</span></li>`;
         sh += `<li><span>Honey powder</span><span>${r.honeyPowderTbsp.toFixed(2)} tbsp</span></li>`;
         sh += `<li><span>Whole kernel corn</span><span>${r.cornKernelCup.toFixed(2)} cups</span></li>`;
+        sh += `<li><span>Butter, for honey-butter glaze</span><span>${r.glazeButterTbsp.toFixed(2)} tbsp</span></li>`;
+        sh += `<li><span>Liquid honey, for honey-butter glaze</span><span>${r.glazeHoneyTbsp.toFixed(2)} tbsp</span></li>`;
       } else if(r.recipeType==='rolls'){
         sh += `<li><span>Rhodes Texas rolls — buy</span><span>${r.bagsToBuy} bag${r.bagsToBuy>1?'s':''} of 24</span></li>`;
         sh += `<li><span>Parchment paper (half-sheet liners)</span><span>${r.parchmentSheets} ct</span></li>`;
@@ -2491,7 +2503,7 @@ function renderResults(plan){
         sh += `<li><span>Smoked paprika</span><span>${r.paprikaTsp} tsp</span></li>`;
         sh += `<li><span>Kosher salt (for seasoning)</span><span>${r.seasonSaltTsp} tsp</span></li>`;
         sh += `<li><span>Black pepper</span><span>${r.pepperTsp} tsp</span></li>`;
-        sh += `<li><span>Grated parmesan (optional)</span><span>${r.parmesanCup.toFixed(2)} cups</span></li>`;
+        sh += `<li><span>Shredded parmesan (optional)</span><span>${r.parmesanCup.toFixed(2)} cups</span></li>`;
         sh += `<li><span>Sheet pans needed</span><span>${r.sheetPans} ct</span></li>`;
       }
       sh += `</ul>`;
